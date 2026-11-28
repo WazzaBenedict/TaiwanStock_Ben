@@ -456,7 +456,7 @@ async def _ffy(sid, days, cl):
                    "開盤價":o[i] if i<len(o) else c[i],"最高價":h[i] if i<len(h) else c[i],
                    "最低價":l[i] if i<len(l) else c[i],"收盤價":c[i],
                    "還原收盤價":(adj[i] if i<len(adj) and adj[i] is not None else c[i])}
-                  for i,ts in enumerate(ts_a) if i<len(c) and c[i] is not None]
+                  for i,ts in enumerate(ts_a) if i<len(c) and c[i] is not None and (i>=len(v) or v[i])]   # 成交量 0 = 停牌或假日
             if not recs: continue
             df=pd.DataFrame(recs); df["日期"]=pd.to_datetime(df["日期"]); return df.sort_values("日期").reset_index(drop=True)
         except: continue

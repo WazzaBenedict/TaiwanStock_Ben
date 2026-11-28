@@ -157,6 +157,8 @@ def backtest(bars: list[dict], start: str = BT_START, fees: BrokerFees | None = 
               for k in range(i - 14, i)]
         atr = sum(tr) / 14 / pb["c"]
         o, h, low, c = b["o"], b["h"], b["l"], b["c"]
+        if o * 1000 > MAX_NOTIONAL:   # 和實際對答案一樣：超過單筆上限就不買
+            continue
         lim = floor_tick(pb["c"] * B_GAP)          # 和報告上顯示的進場價、參考目標同一個算法
         tgt = ceil_tick(lim * (1 + atr))
         a0 = bt_trade(o, h, low, c, None, fees)
