@@ -269,7 +269,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulati
 .rp-plan b{color:var(--accent)}
 .rp-table th small{font-weight:400;color:var(--muted);font-size:11px}
 .rp-nm{color:var(--muted);font-size:12px}
-@media(max-width:760px){.rp-table th,.rp-table td{padding-left:6px;padding-right:6px}}
+@media(max-width:760px){.rp-table th,.rp-table td,.td-table th,.td-table td{padding-left:4px;padding-right:4px}.rp-body{padding-left:10px;padding-right:10px}}
 .rp-ok{font-size:11px;color:var(--accent);border:1px solid var(--accent);border-radius:6px;padding:0 5px}
 .rp-bt td,.rp-bt th{text-align:right}.rp-bt td:first-child,.rp-bt th:first-child{text-align:left}
 /* v15.5.0 第二輪體檢：手機字級下限與點擊區 */
@@ -277,4 +277,9 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulati
   .rp-kpi b{font-size:16px}
   .k,.sync-badge,#dtFoot,.td-time,.gy-tag,.rp-table th{font-size:12px}
   .quick-nav-btn{min-height:40px}
+  /* v15.6 第三輪：小字補到 12px、圖表分頁好點 */
+  .td-label,.rp-tag,.rp-ok,.rp-warn,.rp-table small,.quick-nav-btn,.aiq-lbl,.pill,.mode-rt,.gy-src{font-size:12px}
+  #p-trade [style*="font-size:10px"],#wlTick{font-size:12px!important}
+  .tabs .tab{min-height:40px}
 }
+.rp-home .rp-scroll{max-width:760px}

@@ -36,11 +36,12 @@ var REPORTS=(function(){
     var p=day.picks,res={};(day.results||[]).forEach(function(r){res[r.code]=r;});
     if(!p||!p.items||!p.items.length)return "";
     var has=!!(day.results&&day.results.length);
-    var noDt=!has&&day.pre&&/不做/.test(day.pre.conclusion||"");
-    var h='<div class="rp-sub">當沖 5 檔候選<span class="rp-hint">規則 '+e(p.version)+'，母體 '+e(p.universe_n)+' 檔，模擬追蹤</span></div>'+(noDt?'<div class="rp-caution"><b>今天盤前結論是「當沖不做」</b>：以下 5 檔只做模擬追蹤，不要真的掛單。</div>':'')+'<div class="rp-scroll">'+(has?'':planNote())+'<table class="rp-table"><thead><tr><th>股票</th><th>昨收</th>'+(has?'<th>開盤</th><th>收盤</th><th>A 版損益</th><th>B 版損益</th>':'<th>進場價<br><small>限價</small></th><th>停損<br><small>約</small></th><th>參考目標<br><small>見回測</small></th>')+'</tr></thead><tbody>';
+    // 下個交易日的候選還沒有盤前報告：用目前的今日結論判斷
+    var noDt=!has&&/不做/.test((day.pre&&day.pre.conclusion)||(!day.pre&&window.TODAY&&TODAY.conclusion)||"");
+    var h='<div class="rp-sub">當沖 5 檔候選<span class="rp-hint">規則 '+e(p.version)+'，母體 '+e(p.universe_n)+' 檔，模擬追蹤</span></div>'+(noDt?'<div class="rp-caution"><b>盤前結論目前是「當沖不做」</b>：以下 5 檔只做模擬追蹤，不要真的掛單。</div>':'')+'<div class="rp-scroll">'+(has?'':planNote())+'<table class="rp-table"><thead><tr><th>股票</th><th>昨收</th>'+(has?'<th>開盤</th><th>收盤</th><th>A 版損益</th><th>B 版損益</th>':'<th>進場價<br><small>限價</small></th><th>停損<br><small>約</small></th><th>參考目標<br><small>見回測</small></th>')+'</tr></thead><tbody>';
     p.items.forEach(function(x){var r=res[x.code];
-      h+='<tr><td><button class="td-link" data-rp-stock="'+e(x.code)+'">'+e(x.code)+'</button><br><small class="rp-nm">'+e(x.name)+(has?' · 進場 '+e(x.entry_limit||x.buy_b_max):'')+'</small></td><td>'+e(x.close)+'</td>'
-        +(has?(r?'<td>'+e(r.open)+'<br><small>'+pc(r.gap_pct)+'</small></td><td>'+e(r.close)+(r.stop_hit?' <span class="rp-warn">停損</span>':'')+(r.stale?'<br><small class="rp-na" title="當天候選誤用了前一天的收盤資料；B 版已改用真正的昨收重算">資料晚一天</small>':'')+'</td><td>'+(r.over_cap?'<span class="rp-na">超過上限沒買</span>':nt(r.a_net))+'</td><td>'+(r.b_taken?nt(r.b_net):'<span class="rp-na">沒買</span>')+'</td>':'<td colspan="4" class="rp-na">沒有成交資料</td>'):planCells(x))+'</tr>';
+      h+='<tr><td><button class="td-link" data-rp-stock="'+e(x.code)+'">'+e(x.code)+'</button><br><small class="rp-nm">'+e(x.name)+(has?'<br>進場 '+e(x.entry_limit||x.buy_b_max):'')+'</small></td><td>'+e(x.close)+'</td>'
+        +(has?(r?'<td>'+e(r.open)+'<br><small>'+pc(r.gap_pct)+'</small></td><td>'+e(r.close)+(r.stop_hit?'<br><span class="rp-warn">停損</span>':'')+(r.stale?'<br><small class="rp-na" title="當天候選誤用了前一天的收盤資料；B 版已改用真正的昨收重算">資料晚一天</small>':'')+'</td><td>'+(r.over_cap?'<span class="rp-na">超過上限沒買</span>':nt(r.a_net))+'</td><td>'+(r.b_taken?nt(r.b_net):'<span class="rp-na">沒買</span>')+'</td>':'<td colspan="4" class="rp-na">沒有成交資料</td>'):planCells(x))+'</tr>';
     });
     h+='</tbody></table></div>'+btTable(p.items)+'<div class="rp-hint">A 版：開盤買、收盤賣。B 版：開盤價不高於「買進上限」（＝進場價）才買。兩版都是每檔 1 張、跌破開盤價 3% 停損，損益已扣元大手續費與當沖稅。</div>';
     return h;
@@ -72,6 +73,7 @@ var REPORTS=(function(){
   function render(){
     var box=$("rpBody");if(!box)return;
     if(!data){box.innerHTML='<div class="rp-na">報告還沒產生。</div>';return;}
+    if(data.err){box.innerHTML='<div class="rp-na">報告載入失敗，請稍後重新整理。</div>';return;}
     var days=data.days||[],nx=nextDay();
     var h='<div class="rp-sub">當沖 5 檔模擬成績<span class="rp-hint">已對答案 '+(data.picks_days||0)+' 天</span></div>'+totalsHtml()+'<div class="rp-caution">'+e((data.picks_rule||{}).note||"")+'</div>';
     h+='<div class="rp-sub">每日報告<span class="rp-hint">交易日開盤前與收盤後自動存檔，保留最近 60 天</span></div>';
@@ -85,6 +87,7 @@ var REPORTS=(function(){
     var p={};Object.keys(n).forEach(function(k){if(k!=="for_date")p[k]=n[k];});return {date:n.for_date,picks:p};}
   function home(){
     var box=$("rpHome");if(!box)return;
+    if(data&&data.err){box.innerHTML='<div class="rp-home-h"><b>每日報告</b></div><div class="rp-hint">報告載入失敗，請稍後重新整理。</div>';box.style.display="block";return;}
     var nx=nextDay();
     if(nx){box.innerHTML='<div class="rp-home-h"><b>下個交易日當沖 5 檔</b><span class="rp-hint">'+e(nx.date.slice(5).replace("-","/"))+' '+wk(nx.date)+'</span><button class="ghost sm" data-hq-go="p-reports">全部報告</button></div>'+picksTable(nx);box.style.display="block";bind(box);return;}
     var d=data&&(data.days||[])[0];
@@ -98,7 +101,7 @@ var REPORTS=(function(){
   function load(){
     if(loading)return Promise.resolve();loading=true;
     return fetch("data/reports.json?t="+Math.floor(Date.now()/60000),{cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})
-      .then(function(d){data=d;}).catch(function(){data=data||{days:[]};}).then(function(){loading=false;home();render();});
+      .then(function(d){data=d;}).catch(function(){data=data||{days:[],err:1};}).then(function(){loading=false;home();render();});
   }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",load);else load();
   setInterval(function(){if(!document.hidden)load();},10*60*1000);

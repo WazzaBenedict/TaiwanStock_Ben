@@ -165,3 +165,11 @@ def test_daily_fills_late_last_close(monkeypatch):
         def get(self, *a, **k): return Resp()
     b = P.daily(Cl(), "2880", "TW", "1mo")
     assert len(b) == 2 and b[-1]["c"] == 42.15
+
+
+def test_tax_uses_fill_date():
+    f = BrokerFees()
+    assert f.tax_rate(daytrade=True, on="2026-11-20") == 0.0015
+    assert f.tax_rate(daytrade=True, on="2028-01-03") == 0.003
+    assert f.tax_rate(daytrade=True, on="2017-01-10") == 0.003
+    assert f.tax_rate(etf="bond", on="2026-12-22") == 0.0 and f.tax_rate(etf="bond", on="2027-01-04") == 0.001
