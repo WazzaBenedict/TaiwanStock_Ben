@@ -157,6 +157,8 @@ def backtest(bars: list[dict], start: str = BT_START, fees: BrokerFees | None = 
               for k in range(i - 14, i)]
         atr = sum(tr) / 14 / pb["c"]
         o, h, low, c = b["o"], b["h"], b["l"], b["c"]
+        if o * 1000 > MAX_NOTIONAL:   # 和實際對答案一樣：超過單筆上限就不買
+            continue
         lim = floor_tick(pb["c"] * B_GAP)          # 和報告上顯示的進場價、參考目標同一個算法
         tgt = ceil_tick(lim * (1 + atr))
         a0 = bt_trade(o, h, low, c, None, fees)
@@ -243,7 +245,8 @@ def punished(cl: httpx.Client) -> set[str]:
     return out
 
 
-def daily(cl: httpx.Client, code: str, mkt: str, rng: str = "2y") -> list[dict]:
+def daily(cl: httpx.Client, code: str, mkt: str, rng: str = "2y", pending: list | None = None) -> list[dict]:
+    """日線。pending 有給時，把「有開盤價但收盤價還沒出來」的日期放進去（Yahoo 收盤資料常晚到）。"""
     r = cl.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{code}.{mkt}", params={"range": rng, "interval": "1d"})
     r.raise_for_status()
     res = r.json()["chart"]["result"][0]
@@ -252,9 +255,14 @@ def daily(cl: httpx.Client, code: str, mkt: str, rng: str = "2y") -> list[dict]:
     out = []
     for i, ts in enumerate(res.get("timestamp") or []):
         o, h, low, c, v = (q[k][i] for k in ("open", "high", "low", "close", "volume"))
+        if c is None and o and i == len(res["timestamp"]) - 1:
+            # Yahoo 最後一根常常收盤價晚到：用 meta 的最新成交價與量補
+            c, v = res["meta"].get("regularMarketPrice"), v or res["meta"].get("regularMarketVolume")
+        d = time.strftime("%Y-%m-%d", time.gmtime(ts + off))
+        if pending is not None and o and c is None:
+            pending.append(d)
         if None in (o, h, low, c, v) or v <= 0 or o <= 0:
             continue
-        d = time.strftime("%Y-%m-%d", time.gmtime(ts + off))
         if out and out[-1]["d"] == d:
             continue
         # Yahoo 給的是 float32，28.85 會變 28.850000381；四捨五入到分，避免「等於限價」被判成高於
@@ -273,8 +281,9 @@ def build(workers: int = 6) -> dict:
                 return None
             for k in range(3):
                 try:
-                    f = features(daily(cl, code, mkt))
-                    return dict(f, code=code, name=name, mkt=mkt) if f else None
+                    pend: list = []
+                    f = features(daily(cl, code, mkt, pending=pend))
+                    return dict(f, code=code, name=name, mkt=mkt, pending=max(pend) if pend else None) if f else None
                 except Exception:
                     time.sleep(1 + k)
             return None
@@ -283,6 +292,18 @@ def build(workers: int = 6) -> dict:
             rows = [r for r in ex.map(one, uni) if r]
     if len(rows) < len(uni) * 0.5:
         raise RuntimeError(f"only {len(rows)}/{len(uni)} symbols fetched")
+    used, newer = freshness(rows)
+    if newer >= 0.2:
+        # 多數股票已經有更新的一天（收盤價還沒出來）：現在算會用到前一天的資料，等下一次排程
+        return {"signal_date": used, "stale": True, "newer_share": round(newer, 2), "version": VERSION, "universe_n": 0, "items": []}
     items, n = rank(rows)
     attach_bt(items)
-    return {"signal_date": max(r["date"] for r in rows), "version": VERSION, "universe_n": n, "items": items}
+    return {"signal_date": used, "version": VERSION, "universe_n": n, "items": items}
+
+
+def freshness(rows: list[dict]) -> tuple[str, float]:
+    """回傳（排名實際用的日期, 已經有更新一天資料的股票比例）。"""
+    from collections import Counter
+    used = Counter(r["date"] for r in rows).most_common(1)[0][0]
+    newer = sum(1 for r in rows if r["date"] > used or (r.get("pending") or "") > used)
+    return used, newer / len(rows)

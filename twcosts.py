@@ -44,6 +44,8 @@ SOURCES = [
 
 
 # 稅率優惠到期日（含當天）。到期後自動回到一般稅率；若政府再延長，改這兩個日期即可。
+BOND_ETF_EXEMPT_FROM = "2017-01-01"   # 債券 ETF 免證交稅起始日
+DAYTRADE_HALF_FROM = "2017-04-28"      # 當沖稅減半起始日
 BOND_ETF_EXEMPT_UNTIL = "2026-12-31"
 DAYTRADE_HALF_UNTIL = "2027-12-31"
 
@@ -81,20 +83,21 @@ class BrokerFees:
     def fee_notional(self, notional: float, odd_lot: bool = False) -> float:
         return self._one(notional, self.min_fee_odd if odd_lot else self.min_fee)
 
-    def tax_rate(self, etf: bool | str = False, daytrade: bool = False) -> float:
-        """etf 可傳 True / False / "bond"。當沖只適用一般股票（ETF 本來就 0.1%）。"""
-        today = _tw_today()
+    def tax_rate(self, etf: bool | str = False, daytrade: bool = False, on: str | None = None) -> float:
+        """etf 可傳 True / False / "bond"。當沖只適用一般股票（ETF 本來就 0.1%）。
+        on：成交日期（YYYY-MM-DD）；沒給就用今天。稅率看的是成交那天的規定，不是今天。"""
+        today = (on or _tw_today())[:10]
         if etf == "bond":
-            # 債券 ETF 免徵證交稅到 2026-12-31，之後恢復 ETF 稅率
-            return 0.0 if today <= BOND_ETF_EXEMPT_UNTIL else self.tax_etf
+            # 債券 ETF 免徵證交稅 2017-01-01 到 2026-12-31，之後恢復 ETF 稅率
+            return 0.0 if BOND_ETF_EXEMPT_FROM <= today <= BOND_ETF_EXEMPT_UNTIL else self.tax_etf
         if etf:
             return self.tax_etf
-        if daytrade and today <= DAYTRADE_HALF_UNTIL:
+        if daytrade and DAYTRADE_HALF_FROM <= today <= DAYTRADE_HALF_UNTIL:
             return self.tax_daytrade
         return self.tax_stock
 
-    def tax(self, price: float, shares: int, etf: bool | str = False, daytrade: bool = False) -> float:
-        return float(math.floor(price * shares * self.tax_rate(etf, daytrade)))
+    def tax(self, price: float, shares: int, etf: bool | str = False, daytrade: bool = False, on: str | None = None) -> float:
+        return float(math.floor(price * shares * self.tax_rate(etf, daytrade, on)))
 
     def round_trip(self, buy: float, sell: float, shares: int, etf: bool | str = False,
                    daytrade: bool = False) -> dict:

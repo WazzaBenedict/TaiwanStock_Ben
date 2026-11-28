@@ -137,7 +137,7 @@ def compute(fills: list[dict], bars0050: dict | None = None, last_prices: dict |
         etf = is_etf(f["code"])
         sell_fee_total = f["fee"] if f["fee"] is not None else fees.fee(f["price"], f["shares"])
         used_actual_costs += f["fee"] is not None
-        est_tax = sum(fees.tax(f["price"], q, etf, daytrade=(lot["date"] == f["date"])) for lot, q in matched)
+        est_tax = sum(fees.tax(f["price"], q, etf, daytrade=(lot["date"] == f["date"]), on=f["date"]) for lot, q in matched)
         tax_total = f["tax"] if f["tax"] is not None else est_tax
         for lot, q in matched:
             share = q / f["shares"]

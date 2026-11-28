@@ -62,7 +62,9 @@ def rule_dip_buy(bars, drop=3.0, hold=5, **_):
     out, i = [], 1
     while i < len(bars) - hold:
         if (bars[i]["c"] / bars[i - 1]["c"] - 1) * 100 <= -drop:
-            out.append({"d_in": bars[i]["d"], "d_out": bars[i + hold]["d"], "buy": bars[i]["c"], "sell": bars[i + hold]["c"], "daytrade": False})
+            # 收盤才知道跌了 3%：隔天開盤才買得到（不用同一根收盤價，避免偷看）
+            out.append({"d_in": bars[i + 1]["d"], "d_out": bars[i + hold]["d"], "buy": bars[i + 1]["o"], "sell": bars[i + hold]["c"],
+                        "daytrade": False, "at_open": True})
             i += hold
         else:
             i += 1
@@ -70,15 +72,16 @@ def rule_dip_buy(bars, drop=3.0, hold=5, **_):
 
 
 def rule_ma200(bars, **_):
-    """收盤站上 200 日線就持有、跌破就出場（以當天收盤成交）。"""
+    """收盤站上 200 日線就持有、跌破就出場（看到收盤訊號後，隔天開盤成交）。"""
     out, entry = [], None
-    for i in range(200, len(bars)):
+    for i in range(200, len(bars) - 1):
         ma = sum(b["c"] for b in bars[i - 199:i + 1]) / 200
         above = bars[i]["c"] > ma
         if above and entry is None:
-            entry = bars[i]
+            entry = bars[i + 1]
         elif not above and entry is not None:
-            out.append({"d_in": entry["d"], "d_out": bars[i]["d"], "buy": entry["c"], "sell": bars[i]["c"], "daytrade": False})
+            out.append({"d_in": entry["d"], "d_out": bars[i + 1]["d"], "buy": entry["o"], "sell": bars[i + 1]["o"], "daytrade": False,
+                        "at_open": True, "sell_at_open": True})
             entry = None
     return out
 
@@ -100,9 +103,9 @@ def rule_trend_blocks(bars, block=10, ref=None, **_):
     for i in range(0, len(bars) - block, block):
         a, b = bars[i], bars[i + block]
         j = closes.get(a["d"])
-        if j is None or j < 199:
+        if j is None or j < 200:
             continue
-        on = ref[j]["c"] > sum(x["c"] for x in ref[j - 199:j + 1]) / 200
+        on = ref[j - 1]["c"] > sum(x["c"] for x in ref[j - 200:j]) / 200   # 用前一天收盤決定，不偷看當天
         out.append({"d_in": a["d"], "d_out": b["d"], "buy": a.get("a") or a["c"], "sell": b.get("a") or b["c"], "daytrade": False,
                     "free": True, "flat": not on, "switch": on != held})
         held = on
@@ -278,7 +281,7 @@ def pool_trust(pool: dict, bars: dict, top=5, hold=11) -> list[tuple]:
         for c, sh in pool["t86"][d].items():
             i = idx.get(c, {}).get(d)
             if sh > 0 and i is not None:
-                rank.append((sh * bars[c][i]["c"], c, i))
+                rank.append((sh * bars[c][i].get("rc", bars[c][i]["c"]), c, i))   # 用當時的實際價格算買超金額
         for _, c, i in sorted(rank, reverse=True)[:top]:
             bs = bars[c]
             if i + hold < len(bs) and bs[i + 1]["o"]:
@@ -432,7 +435,7 @@ def yahoo(cl: httpx.Client, code: str, rng: str = "10y") -> list[dict]:
             rows = []
             for k, ts in enumerate(res.get("timestamp") or []):
                 c = q["close"][k]
-                if not c or c <= 0:
+                if not c or c <= 0 or not q["volume"][k]:   # 成交量 0 = 停牌或假日的假 K 棒
                     continue
                 d = day(ts)
                 a = adj[k] if k < len(adj) and adj[k] else c

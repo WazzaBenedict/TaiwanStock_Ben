@@ -11,9 +11,9 @@ RESEARCH_LABEL = "研究／模擬 · 規則未通過樣本外檢驗，不構成�
 CAVEATS = [
     "歷史成績只用此股近幾年資料，筆數少時只能當描述，不能當證據。",
     "股票池是今天還在交易的股票，有倖存者偏差，歷史表現會被高估。",
-    "使用未還原權息的價格，除權息缺口可能被誤判為停損。",
+    "歷史回測與隨機對照用含股利的還原價（除權息缺口不會被當成停損）；今天的進場價、停損、目標用實際價格。",
     "成本已扣（元大證券電子下單）：手續費 0.1425%×折扣（預設 6 折）買賣各一次、整股最低 20 元（回測以每筆 1 張計）、證交稅 0.3%（ETF 0.1%、債券 ETF 0%）、滑價 0.1%×2。",
-    "同期 0050 為價格漲跌、未含配息；規則累積報酬只算持有期間，空手時沒有報酬。",
+    "同期 0050 含配息（還原價）；規則累積報酬只算持有期間，空手時沒有報酬。",
     "計畫只用已收盤的日 K；盤中查詢會用前一個交易日收盤。",
 ]
 
@@ -32,6 +32,18 @@ def md(date: str) -> str:
     return f"{t:%m/%d}（{_WD[t.weekday()]}）"
 
 
+def _adjusted(df: pd.DataFrame) -> pd.DataFrame:
+    """回測用含股利的還原價（除息日不會被當成停損或下跌）；今天的計劃仍用實際價格。"""
+    if "還原收盤價" not in df.columns:
+        return df
+    f = (pd.to_numeric(df["還原收盤價"], errors="coerce") / df["收盤價"]).fillna(1.0)
+    out = df.copy()
+    for col in ("開盤價", "最高價", "最低價", "收盤價"):
+        if col in out.columns:
+            out[col] = out[col] * f
+    return out
+
+
 def bench_return(bench: pd.DataFrame | None, start: str, end: str) -> float | None:
     if bench is None or bench.empty:
         return None
@@ -40,7 +52,8 @@ def bench_return(bench: pd.DataFrame | None, start: str, end: str) -> float | No
     w = b[(b["日期"] >= pd.Timestamp(start)) & (b["日期"] <= pd.Timestamp(end))]
     if len(w) < 2:
         return None
-    return round((float(w["收盤價"].iloc[-1]) / float(w["收盤價"].iloc[0]) - 1) * 100, 1)
+    col = "還原收盤價" if "還原收盤價" in w.columns else "收盤價"
+    return round((float(w[col].iloc[-1]) / float(w[col].iloc[0]) - 1) * 100, 1)
 
 
 def build_card(stock_id: str, df: pd.DataFrame, setup: pd.Series, bench: pd.DataFrame | None = None,
@@ -48,9 +61,10 @@ def build_card(stock_id: str, df: pd.DataFrame, setup: pd.Series, bench: pd.Data
                rules: PlanRules = PlanRules(), costs: Costs = Costs()) -> dict:
     etf = is_etf(stock_id)
     plan = make_plan(df, rules, etf)
-    trades = simulate(df, setup, rules, costs, etf)
+    sim_df = _adjusted(df)
+    trades = simulate(sim_df, setup, rules, costs, etf)
     hist = summarize(trades)
-    control = (random_entry_control(df, hist["n"], rules, costs, etf, rule_avg=hist["avg_ret_pct"] / 100)
+    control = (random_entry_control(sim_df, hist["n"], rules, costs, etf, rule_avg=hist["avg_ret_pct"] / 100)
                if hist["n"] else {"runs": 0})
     if hist["n"]:
         hist["bench_0050_pct"] = bench_return(bench, hist["first_date"], hist["last_date"])

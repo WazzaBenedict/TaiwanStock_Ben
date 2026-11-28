@@ -115,3 +115,61 @@ def test_rank_uses_common_date():
     rows += [dict(base, code=str(2000 + i), name="y", mkt="TW", date="2026-11-21") for i in range(3)]
     items, n = P.rank(rows)
     assert n == 20 and len(items) == 5
+
+
+def test_late_run_fills_previous_close_and_results():
+    a = R.update({"days": []}, SNAP, at(6, 52), PICKS)
+    # 收盤排程延後到隔天 00:30 才跑：snapshot 沒有 actual，只有 last_bar
+    late = dict(SNAP, generated_at="2026-11-17T00:30:00+08:00",
+                last_bar={"date": "2026-11-16", "gap_pct": -0.4, "close_chg_pct": 0.2},
+                watchlist=[{"code": "0050", "date": "2026-11-16", "close": 100, "chg_pct": 0.2}])
+    res = [P.score(PICKS["items"][0], {"o": 35.0, "h": 35.6, "l": 34.8, "c": 35.5})]
+    a = R.update(a, late, at(0, 30, day=17), None, None, {"2026-11-16": res})
+    d = next(x for x in a["days"] if x["date"] == "2026-11-16")
+    assert d["close"]["close_chg_pct"] == 0.2 and d["close"]["late"] is True and d["close"]["watchlist"][0]["code"] == "0050"
+    assert d["results"] and a["picks_days"] == 1
+    t = next(x for x in a["days"] if x["date"] == "2026-11-17")
+    assert "close" not in t   # 不會把前一天的收盤當成今天的
+    # 再跑一次不重複、不覆蓋
+    a2 = R.update(a, late, at(0, 45, day=17), None, None, {"2026-11-16": []})
+    assert next(x for x in a2["days"] if x["date"] == "2026-11-16")["results"] == d["results"]
+
+
+def test_freshness_detects_pending_bars():
+    rows = [{"date": "2026-11-25"} for _ in range(8)] + [{"date": "2026-11-25", "pending": "2026-11-26"} for _ in range(2)]
+    used, newer = P.freshness(rows)
+    assert used == "2026-11-25" and abs(newer - 0.2) < 1e-9
+    assert P.freshness([{"date": "2026-11-26"}] * 9 + [{"date": "2026-11-25"}])[1] == 0
+
+
+def test_stale_results_rescore_b_with_real_prev_close():
+    pick = {"code": "2880", "name": "玉山金", "close": 47.5, "buy_b_max": 47.0}
+    bar = {"o": 42.65, "h": 43, "l": 42.5, "c": 42.9}
+    r = R.mark_stale(P.score(pick, bar), pick, 42.75, bar)
+    assert r["stale"] is True and r["b_taken"] is False   # 真正的上限 42.30，開 42.65 不會成交
+    ok = R.mark_stale(P.score(pick, {"o": 46.9, "h": 47.5, "l": 46.8, "c": 47.3}), pick, 47.5)
+    assert ok["stale"] is False
+    t = P.totals([r, ok])
+    assert t["a"]["n"] == 2 and t["b"]["n"] == 1
+
+
+def test_daily_fills_late_last_close(monkeypatch):
+    class Resp:
+        def raise_for_status(self): pass
+        def json(self):
+            return {"chart": {"result": [{"meta": {"gmtoffset": 28800, "regularMarketPrice": 42.15, "regularMarketVolume": 9},
+                "timestamp": [1764122400, 1764208800],
+                "indicators": {"quote": [{"open": [42.65, 43.85], "high": [44.8, 44.1], "low": [42.45, 41.25],
+                                          "close": [44.2, None], "volume": [100, None]}]}}]}}
+    class Cl:
+        def get(self, *a, **k): return Resp()
+    b = P.daily(Cl(), "2880", "TW", "1mo")
+    assert len(b) == 2 and b[-1]["c"] == 42.15
+
+
+def test_tax_uses_fill_date():
+    f = BrokerFees()
+    assert f.tax_rate(daytrade=True, on="2026-11-20") == 0.0015
+    assert f.tax_rate(daytrade=True, on="2028-01-03") == 0.003
+    assert f.tax_rate(daytrade=True, on="2017-01-10") == 0.003
+    assert f.tax_rate(etf="bond", on="2026-12-22") == 0.0 and f.tax_rate(etf="bond", on="2027-01-04") == 0.001

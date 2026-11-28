@@ -29,7 +29,7 @@ def update(log: list[dict], snap: dict) -> list[dict]:
         sox = next((o["chg_pct"] for o in (snap.get("overnight") or {}).get("us", []) if o["symbol"] == "^SOX"), None)
         rows[day] = {"date": day, "pred_pct": gap["pct"], "basis": gap.get("basis"), "sox_pct": sox,
                      "actual_pct": rows.get(day, {}).get("actual_pct")}
-    act = snap.get("actual") or {}
+    act = snap.get("actual") or snap.get("last_bar") or {}   # 排程延後到隔天時用最近一個交易日補
     if act.get("gap_pct") is not None and act.get("date") in rows:
         rows[act["date"]]["actual_pct"] = act["gap_pct"]
     return [rows[k] for k in sorted(rows)][-MAX_ROWS:]

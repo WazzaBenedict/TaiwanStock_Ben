@@ -27,11 +27,11 @@ var TODAY=null;
     }
     var w=d.watchlist||[];
     if(w.length){
-      h+='<div class="td-label td-sec">觀察名單</div><div class="td-scroll"><table class="td-table"><thead><tr><th>代號</th><th>收盤</th><th>漲跌</th><th>距 200 日線</th><th>20 日波動</th><th>月營收年增</th></tr></thead><tbody>';
+      h+='<div class="td-label td-sec">觀察名單</div><div class="td-scroll"><table class="td-table"><thead><tr><th>代號</th><th>收盤</th><th>漲跌</th><th>距<br>200 日線</th><th>20 日<br>波動</th><th>月營收<br>年增</th></tr></thead><tbody>';
       w.forEach(function(x){
         h+='<tr><td><button class="td-link" data-td-stock="'+e(x.code)+'">'+e(x.code)+'</button>'+(x.disposition?' <span class="td-warn">處置</span>':"")+'</td><td>'+e(x.close)+'</td><td>'+pc(x.chg_pct)+'</td><td>'+pc(x.dist_ma200_pct,1)+'</td><td>'+(x.vol20_pct==null?"—":e(x.vol20_pct)+"%")+'</td><td>'+(x.rev_yoy_pct==null?'<span class="td-na">—</span>':pc(x.rev_yoy_pct,1))+'</td></tr>';
       });
-      h+='</tbody></table></div><div class="td-sub">收盤日 '+e(w[0].date)+' · 要買的在尾盤 13:25–13:30 買，要賣的在開盤賣（個股報酬集中在隔夜）</div>';
+      h+='</tbody></table></div><div class="td-sub">收盤日 '+e(w[0].date)+' · 觀察名單（波段持有）：要買在尾盤 13:25–13:30、要賣在開盤（報酬集中在隔夜）；當沖 5 檔的時點見下方</div>';
     }
     if(d.actual){h+='<div class="td-label td-sec">今日結果</div><div class="td-sub td-result">0050 實際開盤 '+pc(d.actual.gap_pct)+'，收盤 '+pc(d.actual.close_chg_pct)+'</div>';}
     h+='<div class="td-label td-sec">開盤預估命中率</div><div class="td-sub">'+(hl.n?('預估 '+hl.hits+'/'+hl.n+'（'+hl.hit_rate_pct+'%），基準「跟費半同向」'+hl.baseline_hits+'/'+hl.n+'（'+hl.baseline_rate_pct+'%），平均誤差 '+e(hl.mean_abs_error_pct)+' 個百分點。'+(hl.n<30?"樣本不到 30 天，先不要下結論。":"")):"從今天開始累積，還沒有樣本。")+'</div>';
@@ -55,7 +55,7 @@ var TODAY=null;
     }).then(function(d){
       if(!d||!d.generated_at)throw new Error("格式錯誤");
       TODAY=d;window.TODAY=d;render(d);if(typeof window.renderGooaye==="function")window.renderGooaye(d);
-    }).catch(function(err){fail("今日快照還沒準備好（"+(err.message||err)+"）。排程會在交易日盤前、收盤後與晚上 更新。");});
+    }).catch(function(err){fail("今日快照載入失敗，請稍後重新整理。排程會在交易日盤前、收盤後與晚上更新。");});
   };
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",window.loadToday);else window.loadToday();
   setInterval(function(){if(!document.hidden)window.loadToday();},10*60*1000);

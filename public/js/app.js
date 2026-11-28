@@ -7,7 +7,7 @@ function safeBind(id, evt, fn) {
   try { var el=document.getElementById(id); if(el) el.addEventListener(evt,fn); } catch(e){}
 }
 
-var FRONTEND_VERSION="15.5.1";
+var FRONTEND_VERSION="15.6.0";
 // 美股功能先收起來（程式碼保留）。要恢復請改成 true。
 var ENABLE_US=false;
 
@@ -24,6 +24,7 @@ function initFeeSetting(){
     if(typeof CURRENT_ID!=="undefined"&&CURRENT_ID&&typeof loadTradePlanV2==="function")loadTradePlanV2(CURRENT_ID);};}
 }
 var RELEASE_NOTES=[
+  "V15.6：每週體檢第 3 輪。排程延後到隔天才跑時，會自動補上前一天的收盤總結與當沖 5 檔對答案（11/23、11/25 已補回）；修正候選誤用前一天收盤資料的問題（11/24、11/26 的 B 版改用真正的昨收重算，B 版累計從 5 筆 −1,031 元更正為 5 筆 −3,676 元）；Yahoo 收盤價晚到時先等或用最新成交價補。研究室的跌深買、200 日線、趨勢規則改成隔天開盤才進出，不再偷看當天收盤；去掉停牌與假日的假 K 棒。證交稅依成交日期計算（債券 ETF 2027 起恢復課稅、當沖減半到 2027 年底）。交易計畫的歷史回測改用含股利的還原價。圖表元件改成需要時才下載，首頁更快。",
   "V15.5.1：效能小修。總覽的今日卡與每日報告不再等登入與圖表元件，第一次打開約快 1.5 秒；交易計畫卡（進場價、目標價）後端計算快約 10 倍；自選股先顯示上次價格；系統健康檢查改成打開「帳號」頁才跑。",
   "V15.5：每週體檢第 2 輪。研究室與帳本的 0050 影子改用含股利的還原價（除息日不再出現假的下跌）；當沖 5 檔改成收盤後就先算好「下個交易日」的候選，首頁與報告頁直接顯示，不再因排程延後而整天沒有候選；已對答案的日子也保留個股回測表與進場價；開盤方向 ±0.05% 內算持平；帳本同一天買賣優先配成當沖；排程改到冷門時段並多排幾次；手機報告表更好讀、當沖不做的日子加警示。",
   "V15.4.1：「股癌紀律提醒」新增 3 條（賠錢後不放大部位扳回、淨值一直掉先降部位拉高現金、賠錢的部位不加碼），共 13 條；第 1 條改寫成「不要當沖追隔日漲停」，說明它只針對當沖。大盤風險燈紅燈時改顯示「先降部位、拉高現金」。",
@@ -114,7 +115,7 @@ function renderHQ(){
   var pe=$I("hqPhase");if(pe){pe.textContent=ph.label;pe.className="hm-phase"+(ph.key==="live"||ph.key==="open-soon"?" live":"");}
   var ce=$I("hqClock");if(ce)ce.textContent="台北 "+ph.t.label;
   var de=$I("hqDate");if(de){try{de.textContent=new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",month:"long",day:"numeric",weekday:"long"}).format(new Date());}catch(e){}}
-  var be=$I("hqBrief");if(be)be.textContent=(window.TODAY&&TODAY.conclusion)?((ph.key==="closed"?"下個交易日：":"")+TODAY.conclusion):(PHASE_BRIEF[ph.key]||"");
+  var be=$I("hqBrief");if(be)be.textContent=(window.TODAY&&TODAY.conclusion)?((ph.key==="closed"?"下個交易日："+TODAY.conclusion.replace(/今天/g,""):TODAY.conclusion)):(PHASE_BRIEF[ph.key]||"");
   var qk=$I("hqQuick");
   if(qk&&!qk.firstChild)qk.innerHTML=HOME_ACTIONS.map(function(m){return '<button class="hm-act" data-hq-go="'+m.page+'"><span class="hm-act-ic">'+icon(m.ic)+'</span><span class="hm-act-tx"><b>'+m.t+'</b><small>'+m.d+'</small></span>'+icon("chev")+'</button>';}).join("");
   initFeeSetting();
@@ -170,6 +171,9 @@ var ACTIVE_PORTFOLIO={tw:null,us:null};
 var TRADE_PLANS={tw:[],us:[]}, PLAN_FILTER="all", POSITIONS={tw:[],us:[]}, POSITION_FILTER="all", JOURNAL={tw:[],us:[]}, JOURNAL_FILTER="all", LAST_TW_DATA=null, LAST_TW_AI=null, LAST_US_DATA=null, LAST_US_AI=null;
 // Charts
 var lwChart=null, usLwChart=null, cjCharts={};
+// 圖表庫延後載入：首頁不需要，查個股或開帳本時才下載（約 110 KB）。
+var LIBS={lw:"https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js",cj:"https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"},_libP={},lwTok=0,usLwTok=0,cjTok=0;
+function loadLib(k){if(!_libP[k])_libP[k]=new Promise(function(res,rej){var s=document.createElement("script");s.src=LIBS[k];s.async=true;s.onload=function(){res();};s.onerror=function(){delete _libP[k];s.remove();rej(new Error("load "+k));};document.head.appendChild(s);});return _libP[k];}
 
 // ── Firebase ───────────────────────────────────────────────────────
 function ensureFirebaseReady() {
@@ -232,10 +236,9 @@ async function onUserLogin(user) {
   saveUserProfile(user).catch(function(){});
   await loadWatchlist();
   restoreWLCache(); renderWL();   // 先顯示上次的自選股價格，不等後面的資料
-  await loadPortfolios("tw");
-  await loadTradePlans(); renderTradePlans();
-  await loadPositions(); renderPositions();
-  await loadJournal(); renderJournal();
+  // 這四個 Firestore 讀取互不相依（組合只需要上面已載入的 WL），一起發出，不再一個等一個。
+  await Promise.all([loadPortfolios("tw"), loadTradePlans(), loadPositions(), loadJournal()]);
+  renderTradePlans(); renderPositions(); renderJournal();
   restoreWLCache(); renderWL(); refreshWL(); startWLTimer();
   checkLineStatus(); loadWeights();
   autoOn = localStorage.getItem("tw_auto_"+user.uid)==="1";
@@ -534,8 +537,12 @@ function renderAccountUI(user) {
 }
 
 // ── Stock master ───────────────────────────────────────────────────
+// 股票名稱表一天才變一次：先用 localStorage 的版本，24 小時內不重抓；過期時先顯示舊的再背景更新。
+var STOCK_MASTER_KEY="tw_stock_master_v1";
 async function loadStockMaster() {
-  try { var r=await apiFetch(API+"/api/stocks/master",{},15000); if(r.ok){var d=await r.json();STOCK_DICT=d.stocks||{};} }
+  try { var c=JSON.parse(localStorage.getItem(STOCK_MASTER_KEY)||"null"); if(c&&c.stocks){STOCK_DICT=c.stocks; if(Date.now()-(c.t||0)<864e5)return;} } catch(e) {}
+  try { var r=await apiFetch(API+"/api/stocks/master",{},15000); if(r.ok){var d=await r.json();STOCK_DICT=d.stocks||{};
+    try { if(Object.keys(STOCK_DICT).length)localStorage.setItem(STOCK_MASTER_KEY,JSON.stringify({t:Date.now(),stocks:STOCK_DICT})); } catch(e) {} } }
   catch(e) {}
 }
 function getLocalName(id) { return (STOCK_DICT[id]&&STOCK_DICT[id].name)||null; }
@@ -944,7 +951,7 @@ async function loadTradePlanV2(id){
 function renderTradePlanV2(d){
   var card=$I("tp2Card");if(!card)return;
   var p=d.plan,h=d.history||{},rc=d.random_control||{};
-  var head='<div class="tp2-head"><span class="tp2-title">交易計畫 · '+esc(d.stock_id)+' '+esc(d.stock_name||"")+(h.n?' <span class="tp2-sub">（歷史 '+h.n+' 筆）</span>':'')+'</span><span class="tp2-chip '+esc(d.status)+'">'+esc(d.status_text)+'</span></div>';
+  var head='<div class="tp2-head"><span class="tp2-title">波段交易計畫 · '+esc(d.stock_id)+' '+esc(d.stock_name||"")+(h.n?' <span class="tp2-sub">（歷史 '+h.n+' 筆）</span>':'')+'</span><span class="tp2-chip '+esc(d.status)+'">'+esc(d.status_text)+'</span></div>';
   var warn='<div class="tp2-warn">⚠ '+esc(d.label)+'。最壞情況是停損價被跳空跌破。</div>';
   if(!tp2Ack()){
     card.innerHTML=head+warn+'<div class="tp2-gate"><div class="tp2-sub">這些價位來自固定規則，還沒有證據顯示它能贏過 0050。</div><button class="primary" id="tp2AckBtn">我了解，顯示價位</button></div>';
@@ -989,6 +996,7 @@ async function doSearch() {
   if(!/^\d{4,6}[A-Z]?$/.test(id)){showErr("請輸入股票代號，例如 2330 或 00631L");return;}
   clearTimeout(suggestTimer);_dashScrolledFor=null;var box=$I("suggestBox");if(box)box.style.display="none";
   hideErr();CURRENT_ID=id;var btId=$I("btId");if(btId)btId.value=id;
+  loadLib("lw").catch(function(){});loadLib("cj").catch(function(){});
   loadTradePlanV2(id);
   var d4ES=$I("d4ExpandSection");if(d4ES)d4ES.style.display="none";
   var d4C=$I("d4Container");if(d4C){d4C.classList.remove("open");d4C.innerHTML="";}
@@ -1131,11 +1139,13 @@ function renderTradePlanV4(ai) {
 
 // ── TW Lightweight Charts K-line ────────────────────────────────────
 function destroyChart() {
+  lwTok++;
   if(lwChart){try{lwChart.remove();}catch{}lwChart=null;}
 }
 
 function renderCandlestickChart(chartData, aiSignal) {
   var wrap=$I("klineWrap"),container=$I("klineContainer"); if(!wrap||!container) return;
+  if(typeof LightweightCharts==="undefined"&&chartData&&chartData.length){var tk=++lwTok;loadLib("lw").then(function(){if(tk===lwTok)renderCandlestickChart(chartData,aiSignal);},function(){if(tk===lwTok)wrap.style.display="none";});return;}
   if(!chartData||!chartData.length){wrap.style.display="none";return;}
   wrap.style.display="block";destroyChart();
   var ph=container.querySelector(".kline-placeholder");if(ph)ph.remove();
@@ -1322,17 +1332,19 @@ async function showLearningHistory(){var m=getLearningMarket();var ev=await load
 async function learnAction(type){if(type==='eval'){var m=getLearningMarket();var btn=$I('btnEval');if(btn)btn.disabled=true;try{var res=await evaluatePersonalLearningEvents(m);toast('已評估 '+res.updated+' 筆學習事件','ok');await loadWeights();}catch(e){toast('評估失敗：'+e.message,'err');}finally{if(btn)btn.disabled=false;}return;}if(type==='retrain'){await suggestLearningWeights();return;}if(type==='history'){await showLearningHistory();return;}await loadWeights();}
 
 // ── Chart.js charts ────────────────────────────────────────────────
-function killCJCharts(){Object.values(cjCharts).forEach(function(c){try{c.destroy();}catch{}});cjCharts={};}
+function killCJCharts(){cjTok++;Object.values(cjCharts).forEach(function(c){try{c.destroy();}catch{}});cjCharts={};}
 var CX={responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},
-  plugins:{legend:{labels:{color:"#6f86a8",font:{family:"Consolas",size:10},boxWidth:12}},
-    tooltip:{backgroundColor:"#0d1728",borderColor:"#1d3150",borderWidth:1,titleColor:"#e5eefc",bodyColor:"#6f86a8",titleFont:{family:"Consolas"},bodyFont:{family:"Consolas",size:10}}},
-  scales:{x:{grid:{color:"rgba(29,49,80,.5)"},ticks:{color:"#6f86a8",font:{family:"Consolas",size:9},maxTicksLimit:8}},
-    y:{grid:{color:"rgba(29,49,80,.5)"},ticks:{color:"#6f86a8",font:{family:"Consolas",size:9}}}}};
+  plugins:{legend:{labels:{color:"#6f86a8",font:{family:"ui-monospace,SFMono-Regular,Menlo,monospace",size:11},boxWidth:12}},
+    tooltip:{backgroundColor:"#0d1728",borderColor:"#1d3150",borderWidth:1,titleColor:"#e5eefc",bodyColor:"#6f86a8",titleFont:{family:"ui-monospace,SFMono-Regular,Menlo,monospace"},bodyFont:{family:"ui-monospace,SFMono-Regular,Menlo,monospace",size:11}}},
+  scales:{x:{grid:{color:"rgba(29,49,80,.5)"},ticks:{color:"#6f86a8",font:{family:"ui-monospace,SFMono-Regular,Menlo,monospace",size:11},maxTicksLimit:8}},
+    y:{grid:{color:"rgba(29,49,80,.5)"},ticks:{color:"#6f86a8",font:{family:"ui-monospace,SFMono-Regular,Menlo,monospace",size:11}}}}};
 function cloneOpt(){return JSON.parse(JSON.stringify(CX));}
 function swTab(name,btn){document.querySelectorAll(".tab").forEach(function(b){b.classList.remove("on");});document.querySelectorAll(".tpane").forEach(function(p){p.classList.remove("on");});if(btn)btn.classList.add("on");var tp=$I("tp-"+name);if(tp)tp.classList.add("on");}
 
 function mkCJCharts(data) {
-  if(!data||!data.length)return; var lbl=data.map(function(d){return d.date;});
+  if(!data||!data.length)return;
+  if(typeof Chart==="undefined"){var tk=++cjTok;loadLib("cj").then(function(){if(tk===cjTok)mkCJCharts(data);},function(){});return;}
+  var lbl=data.map(function(d){return d.date;});
   var chPrice=$I("chPrice");if(!chPrice)return;
   cjCharts.price=new Chart(chPrice,{type:"line",data:{labels:lbl,datasets:[
     {label:"收盤",data:data.map(function(d){return d.close;}),borderColor:"#00d4ff",backgroundColor:"rgba(255,210,63,.04)",borderWidth:1.5,pointRadius:0,fill:true,tension:.3},
@@ -1348,7 +1360,7 @@ function mkCJCharts(data) {
 // ══════════════════════════════════════════════════════════════════
 // US ENGINE (frontend)
 // ══════════════════════════════════════════════════════════════════
-function destroyUSChart(){if(usLwChart){try{usLwChart.remove();}catch{}usLwChart=null;}}
+function destroyUSChart(){usLwTok++;if(usLwChart){try{usLwChart.remove();}catch{}usLwChart=null;}}
 function usColorCls(n){return Number(n)>0?"us-up":Number(n)<0?"us-down":"us-flat";}
 function usSigCls(sig){return sig==="BUY"?"us-buy":sig==="AVOID"?"us-avoid":"us-watch";}
 function setTxtUS(id,v){var el=$I(id);if(el)el.textContent=v;}
@@ -1524,6 +1536,7 @@ function renderUSAI(ai) {
 function renderUSKline(chartData,aiSignal) {
   var wrap=$I("usKlineWrap"),container=$I("usKlineContainer");if(!wrap||!container)return;
   if(!chartData||!chartData.length){wrap.style.display="none";return;}
+  if(typeof LightweightCharts==="undefined"){var tk=++usLwTok;loadLib("lw").then(function(){if(tk===usLwTok)renderUSKline(chartData,aiSignal);},function(){if(tk===usLwTok)wrap.style.display="none";});return;}
   wrap.style.display="block";destroyUSChart();
   try {
     if(typeof LightweightCharts==="undefined"){wrap.style.display="none";return;}

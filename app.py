@@ -14,7 +14,7 @@ import cloudstore
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-APP_VERSION = "15.5.1"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
+APP_VERSION = "15.6.0"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
 
 app = FastAPI(title="台股作戰室 API", version=APP_VERSION)
 _raw = os.getenv("ALLOWED_ORIGINS",
@@ -456,7 +456,7 @@ async def _ffy(sid, days, cl):
                    "開盤價":o[i] if i<len(o) else c[i],"最高價":h[i] if i<len(h) else c[i],
                    "最低價":l[i] if i<len(l) else c[i],"收盤價":c[i],
                    "還原收盤價":(adj[i] if i<len(adj) and adj[i] is not None else c[i])}
-                  for i,ts in enumerate(ts_a) if i<len(c) and c[i] is not None]
+                  for i,ts in enumerate(ts_a) if i<len(c) and c[i] is not None and (i>=len(v) or v[i])]   # 成交量 0 = 停牌或假日
             if not recs: continue
             df=pd.DataFrame(recs); df["日期"]=pd.to_datetime(df["日期"]); return df.sort_values("日期").reset_index(drop=True)
         except: continue
@@ -2733,14 +2733,18 @@ def _tw_setup_mask(df: pd.DataFrame) -> pd.Series:
     mask = pd.Series(False, index=df.index)
     if df.empty or len(df) < 61: return mask
     vol = df["成交股數"].astype(float) if "成交股數" in df.columns else pd.Series(1.0, index=df.index)
-    vr = (vol / vol.rolling(20).mean()).fillna(1.0)
-    chg = (df["收盤價"].pct_change() * 100).fillna(0.0)
+    vr = (vol / vol.rolling(20).mean()).fillna(1.0).to_numpy()
+    chg = (df["收盤價"].pct_change() * 100).fillna(0.0).to_numpy()
+    # 只取評分函式會讀到的欄位（欄位與型別不變），逐列取值與切片便宜很多；結果與用整張 df 相同。
+    rows = df[[c for c in ("收盤價", "MA5", "MA20", "MA60", "RSI", "MACD", "Signal", "Hist", "ATR", "ADX") if c in df.columns]]
+    px = df[[c for c in ("收盤價", "最高價", "最低價") if c in df.columns]]
     for i in range(60, len(df)):
-        row = df.iloc[i]; cp = float(row["收盤價"]); hist = df.iloc[max(0, i - 30): i + 1]  # 評分只看近 20 根，切片避免 O(n²)
-        ts = compute_technical_score(row, cp, float(vr.iloc[i]), float(chg.iloc[i]), hist)["technical_score"]
+        row = rows.iloc[i]; cp = float(row["收盤價"]); hist = px.iloc[max(0, i - 30): i + 1]  # 評分只看近 20 根，切片避免 O(n²)
+        v, c = float(vr[i]), float(chg[i])
+        ts = compute_technical_score(row, cp, v, c, hist)["technical_score"]
         if ts < 75: continue
-        if detect_overheat(row, cp, float(chg.iloc[i]), hist): continue
-        if detect_false_breakout(row, cp, float(vr.iloc[i]), hist): continue
+        if detect_overheat(row, cp, c, hist): continue
+        if detect_false_breakout(row, cp, v, hist): continue
         mask.iloc[i] = True
     return mask
 
