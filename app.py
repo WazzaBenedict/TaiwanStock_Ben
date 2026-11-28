@@ -2733,14 +2733,18 @@ def _tw_setup_mask(df: pd.DataFrame) -> pd.Series:
     mask = pd.Series(False, index=df.index)
     if df.empty or len(df) < 61: return mask
     vol = df["成交股數"].astype(float) if "成交股數" in df.columns else pd.Series(1.0, index=df.index)
-    vr = (vol / vol.rolling(20).mean()).fillna(1.0)
-    chg = (df["收盤價"].pct_change() * 100).fillna(0.0)
+    vr = (vol / vol.rolling(20).mean()).fillna(1.0).to_numpy()
+    chg = (df["收盤價"].pct_change() * 100).fillna(0.0).to_numpy()
+    # 只取評分函式會讀到的欄位（欄位與型別不變），逐列取值與切片便宜很多；結果與用整張 df 相同。
+    rows = df[[c for c in ("收盤價", "MA5", "MA20", "MA60", "RSI", "MACD", "Signal", "Hist", "ATR", "ADX") if c in df.columns]]
+    px = df[[c for c in ("收盤價", "最高價", "最低價") if c in df.columns]]
     for i in range(60, len(df)):
-        row = df.iloc[i]; cp = float(row["收盤價"]); hist = df.iloc[max(0, i - 30): i + 1]  # 評分只看近 20 根，切片避免 O(n²)
-        ts = compute_technical_score(row, cp, float(vr.iloc[i]), float(chg.iloc[i]), hist)["technical_score"]
+        row = rows.iloc[i]; cp = float(row["收盤價"]); hist = px.iloc[max(0, i - 30): i + 1]  # 評分只看近 20 根，切片避免 O(n²)
+        v, c = float(vr[i]), float(chg[i])
+        ts = compute_technical_score(row, cp, v, c, hist)["technical_score"]
         if ts < 75: continue
-        if detect_overheat(row, cp, float(chg.iloc[i]), hist): continue
-        if detect_false_breakout(row, cp, float(vr.iloc[i]), hist): continue
+        if detect_overheat(row, cp, c, hist): continue
+        if detect_false_breakout(row, cp, v, hist): continue
         mask.iloc[i] = True
     return mask
 

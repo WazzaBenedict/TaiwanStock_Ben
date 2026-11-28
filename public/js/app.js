@@ -170,6 +170,9 @@ var ACTIVE_PORTFOLIO={tw:null,us:null};
 var TRADE_PLANS={tw:[],us:[]}, PLAN_FILTER="all", POSITIONS={tw:[],us:[]}, POSITION_FILTER="all", JOURNAL={tw:[],us:[]}, JOURNAL_FILTER="all", LAST_TW_DATA=null, LAST_TW_AI=null, LAST_US_DATA=null, LAST_US_AI=null;
 // Charts
 var lwChart=null, usLwChart=null, cjCharts={};
+// 圖表庫延後載入：首頁不需要，查個股或開帳本時才下載（約 110 KB）。
+var LIBS={lw:"https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js",cj:"https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"},_libP={},lwTok=0,usLwTok=0,cjTok=0;
+function loadLib(k){if(!_libP[k])_libP[k]=new Promise(function(res,rej){var s=document.createElement("script");s.src=LIBS[k];s.async=true;s.onload=function(){res();};s.onerror=function(){delete _libP[k];s.remove();rej(new Error("load "+k));};document.head.appendChild(s);});return _libP[k];}
 
 // ── Firebase ───────────────────────────────────────────────────────
 function ensureFirebaseReady() {
@@ -232,10 +235,9 @@ async function onUserLogin(user) {
   saveUserProfile(user).catch(function(){});
   await loadWatchlist();
   restoreWLCache(); renderWL();   // 先顯示上次的自選股價格，不等後面的資料
-  await loadPortfolios("tw");
-  await loadTradePlans(); renderTradePlans();
-  await loadPositions(); renderPositions();
-  await loadJournal(); renderJournal();
+  // 這四個 Firestore 讀取互不相依（組合只需要上面已載入的 WL），一起發出，不再一個等一個。
+  await Promise.all([loadPortfolios("tw"), loadTradePlans(), loadPositions(), loadJournal()]);
+  renderTradePlans(); renderPositions(); renderJournal();
   restoreWLCache(); renderWL(); refreshWL(); startWLTimer();
   checkLineStatus(); loadWeights();
   autoOn = localStorage.getItem("tw_auto_"+user.uid)==="1";
@@ -534,8 +536,12 @@ function renderAccountUI(user) {
 }
 
 // ── Stock master ───────────────────────────────────────────────────
+// 股票名稱表一天才變一次：先用 localStorage 的版本，24 小時內不重抓；過期時先顯示舊的再背景更新。
+var STOCK_MASTER_KEY="tw_stock_master_v1";
 async function loadStockMaster() {
-  try { var r=await apiFetch(API+"/api/stocks/master",{},15000); if(r.ok){var d=await r.json();STOCK_DICT=d.stocks||{};} }
+  try { var c=JSON.parse(localStorage.getItem(STOCK_MASTER_KEY)||"null"); if(c&&c.stocks){STOCK_DICT=c.stocks; if(Date.now()-(c.t||0)<864e5)return;} } catch(e) {}
+  try { var r=await apiFetch(API+"/api/stocks/master",{},15000); if(r.ok){var d=await r.json();STOCK_DICT=d.stocks||{};
+    try { if(Object.keys(STOCK_DICT).length)localStorage.setItem(STOCK_MASTER_KEY,JSON.stringify({t:Date.now(),stocks:STOCK_DICT})); } catch(e) {} } }
   catch(e) {}
 }
 function getLocalName(id) { return (STOCK_DICT[id]&&STOCK_DICT[id].name)||null; }
@@ -989,6 +995,7 @@ async function doSearch() {
   if(!/^\d{4,6}[A-Z]?$/.test(id)){showErr("請輸入股票代號，例如 2330 或 00631L");return;}
   clearTimeout(suggestTimer);_dashScrolledFor=null;var box=$I("suggestBox");if(box)box.style.display="none";
   hideErr();CURRENT_ID=id;var btId=$I("btId");if(btId)btId.value=id;
+  loadLib("lw").catch(function(){});loadLib("cj").catch(function(){});
   loadTradePlanV2(id);
   var d4ES=$I("d4ExpandSection");if(d4ES)d4ES.style.display="none";
   var d4C=$I("d4Container");if(d4C){d4C.classList.remove("open");d4C.innerHTML="";}
@@ -1131,11 +1138,13 @@ function renderTradePlanV4(ai) {
 
 // ── TW Lightweight Charts K-line ────────────────────────────────────
 function destroyChart() {
+  lwTok++;
   if(lwChart){try{lwChart.remove();}catch{}lwChart=null;}
 }
 
 function renderCandlestickChart(chartData, aiSignal) {
   var wrap=$I("klineWrap"),container=$I("klineContainer"); if(!wrap||!container) return;
+  if(typeof LightweightCharts==="undefined"&&chartData&&chartData.length){var tk=++lwTok;loadLib("lw").then(function(){if(tk===lwTok)renderCandlestickChart(chartData,aiSignal);},function(){if(tk===lwTok)wrap.style.display="none";});return;}
   if(!chartData||!chartData.length){wrap.style.display="none";return;}
   wrap.style.display="block";destroyChart();
   var ph=container.querySelector(".kline-placeholder");if(ph)ph.remove();
@@ -1322,7 +1331,7 @@ async function showLearningHistory(){var m=getLearningMarket();var ev=await load
 async function learnAction(type){if(type==='eval'){var m=getLearningMarket();var btn=$I('btnEval');if(btn)btn.disabled=true;try{var res=await evaluatePersonalLearningEvents(m);toast('已評估 '+res.updated+' 筆學習事件','ok');await loadWeights();}catch(e){toast('評估失敗：'+e.message,'err');}finally{if(btn)btn.disabled=false;}return;}if(type==='retrain'){await suggestLearningWeights();return;}if(type==='history'){await showLearningHistory();return;}await loadWeights();}
 
 // ── Chart.js charts ────────────────────────────────────────────────
-function killCJCharts(){Object.values(cjCharts).forEach(function(c){try{c.destroy();}catch{}});cjCharts={};}
+function killCJCharts(){cjTok++;Object.values(cjCharts).forEach(function(c){try{c.destroy();}catch{}});cjCharts={};}
 var CX={responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},
   plugins:{legend:{labels:{color:"#6f86a8",font:{family:"Consolas",size:10},boxWidth:12}},
     tooltip:{backgroundColor:"#0d1728",borderColor:"#1d3150",borderWidth:1,titleColor:"#e5eefc",bodyColor:"#6f86a8",titleFont:{family:"Consolas"},bodyFont:{family:"Consolas",size:10}}},
@@ -1332,7 +1341,9 @@ function cloneOpt(){return JSON.parse(JSON.stringify(CX));}
 function swTab(name,btn){document.querySelectorAll(".tab").forEach(function(b){b.classList.remove("on");});document.querySelectorAll(".tpane").forEach(function(p){p.classList.remove("on");});if(btn)btn.classList.add("on");var tp=$I("tp-"+name);if(tp)tp.classList.add("on");}
 
 function mkCJCharts(data) {
-  if(!data||!data.length)return; var lbl=data.map(function(d){return d.date;});
+  if(!data||!data.length)return;
+  if(typeof Chart==="undefined"){var tk=++cjTok;loadLib("cj").then(function(){if(tk===cjTok)mkCJCharts(data);},function(){});return;}
+  var lbl=data.map(function(d){return d.date;});
   var chPrice=$I("chPrice");if(!chPrice)return;
   cjCharts.price=new Chart(chPrice,{type:"line",data:{labels:lbl,datasets:[
     {label:"收盤",data:data.map(function(d){return d.close;}),borderColor:"#00d4ff",backgroundColor:"rgba(255,210,63,.04)",borderWidth:1.5,pointRadius:0,fill:true,tension:.3},
@@ -1348,7 +1359,7 @@ function mkCJCharts(data) {
 // ══════════════════════════════════════════════════════════════════
 // US ENGINE (frontend)
 // ══════════════════════════════════════════════════════════════════
-function destroyUSChart(){if(usLwChart){try{usLwChart.remove();}catch{}usLwChart=null;}}
+function destroyUSChart(){usLwTok++;if(usLwChart){try{usLwChart.remove();}catch{}usLwChart=null;}}
 function usColorCls(n){return Number(n)>0?"us-up":Number(n)<0?"us-down":"us-flat";}
 function usSigCls(sig){return sig==="BUY"?"us-buy":sig==="AVOID"?"us-avoid":"us-watch";}
 function setTxtUS(id,v){var el=$I(id);if(el)el.textContent=v;}
@@ -1524,6 +1535,7 @@ function renderUSAI(ai) {
 function renderUSKline(chartData,aiSignal) {
   var wrap=$I("usKlineWrap"),container=$I("usKlineContainer");if(!wrap||!container)return;
   if(!chartData||!chartData.length){wrap.style.display="none";return;}
+  if(typeof LightweightCharts==="undefined"){var tk=++usLwTok;loadLib("lw").then(function(){if(tk===usLwTok)renderUSKline(chartData,aiSignal);},function(){if(tk===usLwTok)wrap.style.display="none";});return;}
   wrap.style.display="block";destroyUSChart();
   try {
     if(typeof LightweightCharts==="undefined"){wrap.style.display="none";return;}

@@ -1,7 +1,7 @@
 /* 帳本（v14.2）：真實成交 → 扣元大成本的淨損益、對照同期 0050、紀律檢查、每週結算。
    成交紀錄存在 Firestore users/{uid}/trade_journal/ledger_tw，計算在後端 /api/ledger/compute。 */
 var LEDGER=(function(){
-  var fills=[],result=null,loadedUid=null,busy=false,chart=null,pending=null,again=false;
+  var fills=[],result=null,loadedUid=null,busy=false,chart=null,chartTok=0,pending=null,again=false;
   function $(id){return document.getElementById(id);}
   function e(s){return String(s==null?"":s).replace(/[&<>'"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"}[c];});}
   function money(v,sign){if(v==null||isNaN(v))return '<span class="lg-na">—</span>';var n=Math.round(v),cls=n>0?"up":(n<0?"down":"");return '<span class="'+cls+'">'+(sign!==false&&n>0?"+":"")+n.toLocaleString("en-US")+'</span>';}
@@ -100,8 +100,10 @@ var LEDGER=(function(){
       +(sk.length?'<div class="lg-sub warn">有 '+sk.length+' 筆紀錄格式有問題，未計入。</div>':"");
   }
   function drawChart(eq){
-    var c=$("lgChart");if(!c||typeof Chart==="undefined")return;
+    var c=$("lgChart");if(!c)return;
     c.parentNode.style.display=eq.length>1?"block":"none";
+    var tk=++chartTok;
+    if(typeof Chart==="undefined"){if(eq.length>1&&typeof loadLib==="function")loadLib("cj").then(function(){if(tk===chartTok)drawChart(eq);},function(){});return;}
     if(chart){chart.destroy();chart=null;}
     if(eq.length<2)return;
     chart=new Chart(c,{type:"line",data:{labels:eq.map(function(x){return x.date.slice(5);}),datasets:[
