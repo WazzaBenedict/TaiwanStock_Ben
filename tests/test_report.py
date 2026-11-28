@@ -115,3 +115,21 @@ def test_rank_uses_common_date():
     rows += [dict(base, code=str(2000 + i), name="y", mkt="TW", date="2026-11-21") for i in range(3)]
     items, n = P.rank(rows)
     assert n == 20 and len(items) == 5
+
+
+def test_late_run_fills_previous_close_and_results():
+    a = R.update({"days": []}, SNAP, at(6, 52), PICKS)
+    # 收盤排程延後到隔天 00:30 才跑：snapshot 沒有 actual，只有 last_bar
+    late = dict(SNAP, generated_at="2026-11-17T00:30:00+08:00",
+                last_bar={"date": "2026-11-16", "gap_pct": -0.4, "close_chg_pct": 0.2},
+                watchlist=[{"code": "0050", "date": "2026-11-16", "close": 100, "chg_pct": 0.2}])
+    res = [P.score(PICKS["items"][0], {"o": 35.0, "h": 35.6, "l": 34.8, "c": 35.5})]
+    a = R.update(a, late, at(0, 30, day=17), None, None, {"2026-11-16": res})
+    d = next(x for x in a["days"] if x["date"] == "2026-11-16")
+    assert d["close"]["close_chg_pct"] == 0.2 and d["close"]["late"] is True and d["close"]["watchlist"][0]["code"] == "0050"
+    assert d["results"] and a["picks_days"] == 1
+    t = next(x for x in a["days"] if x["date"] == "2026-11-17")
+    assert "close" not in t   # 不會把前一天的收盤當成今天的
+    # 再跑一次不重複、不覆蓋
+    a2 = R.update(a, late, at(0, 45, day=17), None, None, {"2026-11-16": []})
+    assert next(x for x in a2["days"] if x["date"] == "2026-11-16")["results"] == d["results"]

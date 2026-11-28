@@ -47,12 +47,15 @@ def pre_section(snap: dict) -> dict:
 def close_section(snap: dict, day: str) -> dict | None:
     act = snap.get("actual") or {}
     if act.get("date") != day:
+        act = snap.get("last_bar") or {}
+    if act.get("date") != day:
         return None
     return {"at": snap.get("generated_at"), "gap_pct": act.get("gap_pct"), "close_chg_pct": act.get("close_chg_pct"),
             "watchlist": [{k: w.get(k) for k in ("code", "close", "chg_pct")} for w in snap.get("watchlist") or [] if w.get("date") == day]}
 
 
-def update(arch: dict, snap: dict, now: datetime, picks: dict | None = None, results: list[dict] | None = None) -> dict:
+def update(arch: dict, snap: dict, now: datetime, picks: dict | None = None, results: list[dict] | None = None,
+           late_results: dict | None = None) -> dict:
     """純函式：把這次的資料併進存檔。同一天重跑只會更新，不會重複。"""
     days = {d["date"]: dict(d) for d in arch.get("days", [])}
     day, ph = now.date().isoformat(), phase(now)
@@ -68,6 +71,19 @@ def update(arch: dict, snap: dict, now: datetime, picks: dict | None = None, res
             e["close"] = sec
             if results:   # 19:00 收盤價定稿時重算，蓋掉 13:45 的初步結果
                 e["results"] = results
+    # 排程延後到隔天（甚至過了午夜）才跑：補上前一個交易日漏掉的收盤總結與對答案
+    lb = (snap.get("last_bar") or {}).get("date")
+    if lb and lb < day and lb in days:
+        e = days[lb]
+        if not e.get("close"):
+            sec = close_section(snap, lb)
+            if sec:
+                sec["late"] = True
+                e["close"] = sec
+    # 過去幾天有候選卻沒對答案（排程沒跑到）：用日線補對答案
+    for k, res in (late_results or {}).items():
+        if k < day and k in days and res and not days[k].get("results"):
+            days[k]["results"] = res
     ordered = [days[k] for k in sorted(days, reverse=True)][:MAX_DAYS]
     keep = all_results({"results_all": arch.get("results_all"), "days": list(days.values())})
     done = [r for k in sorted(keep) for r in keep[k]]
@@ -188,10 +204,15 @@ def main(argv: list[str]) -> int:
     if snap:
         day, ph = now.date().isoformat(), phase(now)
         entry = next((d for d in arch.get("days", []) if d["date"] == day), {})
-        picks = results = None
+        picks = results = late = None
         if ph == "close" and entry.get("picks"):
             results = score_day(entry, day) or None
-        arch = update(arch, snap, now, picks, results)
+        late = {}
+        for d in (arch.get("days") or [])[:8]:   # 最近幾天漏掉的對答案
+            if d["date"] < day and d.get("picks") and not d.get("results"):
+                late[d["date"]] = score_day(d, d["date"])
+                print("late scoring", d["date"], len(late[d["date"]]))
+        arch = update(arch, snap, now, picks, results, late)
     text = json.dumps(arch, ensure_ascii=False, separators=(",", ":"))
     STORE.write_text(text, encoding="utf-8")
     print("reports stored:", cloudstore.push(STORE), "days:", len(arch.get("days", [])))

@@ -278,9 +278,12 @@ def build(now: datetime | None = None, watch: list[str] | None = None) -> dict:
         snap["gap_estimate"] = gap
 
         # 今日實際（收盤後才有意義）
-        if bars0050 and bars0050[-1]["d"] == now.date().isoformat() and bars0050[-1]["o"]:
-            snap["actual"] = {"date": bars0050[-1]["d"], "gap_pct": pct(bars0050[-1]["o"], bars0050[-2]["c"]),
-                              "close_chg_pct": pct(bars0050[-1]["c"], bars0050[-2]["c"])}
+        if bars0050 and len(bars0050) > 1 and bars0050[-1]["o"]:
+            last = {"date": bars0050[-1]["d"], "gap_pct": pct(bars0050[-1]["o"], bars0050[-2]["c"]),
+                    "close_chg_pct": pct(bars0050[-1]["c"], bars0050[-2]["c"])}
+            snap["last_bar"] = last   # 最近一個交易日（排程延後到隔天才跑時，用來補前一天的收盤總結）
+            if last["date"] == now.date().isoformat():
+                snap["actual"] = last
 
         # 大盤風險燈
         twii, err = _section(yahoo_daily, cl, "^TWII", "2y")
