@@ -147,6 +147,8 @@ def yahoo_daily(cl: httpx.Client, symbol: str, rng: str = "2y") -> list[dict]:
     out = []
     for i, ts in enumerate(res.get("timestamp") or []):
         c = q["close"][i]
+        if c is None and q["open"][i] and i == len(res["timestamp"]) - 1:
+            c = res["meta"].get("regularMarketPrice")   # 最後一根收盤價晚到時用最新成交價補
         if c is None:
             continue
         d = datetime.fromtimestamp(ts + off, timezone.utc).strftime("%Y-%m-%d")

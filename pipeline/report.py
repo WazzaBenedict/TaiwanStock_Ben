@@ -82,7 +82,8 @@ def update(arch: dict, snap: dict, now: datetime, picks: dict | None = None, res
                 e["close"] = sec
     # 過去幾天有候選卻沒對答案（排程沒跑到）：用日線補對答案
     for k, res in (late_results or {}).items():
-        if k < day and k in days and res and not days[k].get("results"):
+        n = len(((days.get(k) or {}).get("picks") or {}).get("items") or [])
+        if k < day and k in days and res and len(res) == n:   # 5 檔都有資料才存，不然下次再補
             days[k]["results"] = res
     ordered = [days[k] for k in sorted(days, reverse=True)][:MAX_DAYS]
     keep = all_results({"results_all": arch.get("results_all"), "days": list(days.values())})
@@ -129,14 +130,25 @@ def all_results(arch: dict) -> dict:
     return keep
 
 
+def mark_stale(r: dict, pick: dict, prev_close: float | None, bar: dict | None = None) -> dict:
+    """候選用的「昨收」跟實際前一天收盤差太多 = 當初用了過期資料算的。
+    A 版（開盤買、收盤賣）不受影響；B 版改用真正的昨收 × 0.99 當買進上限重算，避免把不該成交的算成成交。"""
+    stale = bool(prev_close and pick.get("close") and abs(prev_close - pick["close"]) / pick["close"] > 0.002)
+    if stale and bar:
+        r = P.score(dict(pick, close=prev_close, buy_b_max=P.floor_tick(prev_close * P.B_GAP)), bar)
+    r["stale"] = stale
+    return r
+
+
 def score_day(entry: dict, day: str) -> list[dict]:
     out = []
     with httpx.Client(timeout=30, headers=P.UA, follow_redirects=True) as cl:
         for p in (entry.get("picks") or {}).get("items") or []:
             try:
-                bar = next((b for b in P.daily(cl, p["code"], p["mkt"], "1mo") if b["d"] == day), None)
-                if bar:
-                    out.append(P.score(p, bar))
+                bars = P.daily(cl, p["code"], p["mkt"], "1mo")
+                i = next((k for k, b in enumerate(bars) if b["d"] == day), None)
+                if i is not None:
+                    out.append(mark_stale(P.score(p, bars[i]), p, bars[i - 1]["c"] if i else None, bars[i]))
             except Exception as e:
                 print("score failed", p["code"], type(e).__name__, str(e)[:80])
     return out
@@ -190,7 +202,9 @@ def main(argv: list[str]) -> int:
     if not have and (after_close or tday == now.date().isoformat() or now.weekday() >= 5):
         try:
             picks = P.build()
-            if picks.get("items") and after_close and picks.get("signal_date") != now.date().isoformat():
+            if picks.get("stale"):
+                print("picks skipped: stale data, newer share", picks.get("newer_share"), "used", picks.get("signal_date"))
+            elif picks.get("items") and after_close and picks.get("signal_date") != now.date().isoformat():
                 # 收盤後跑，但 Yahoo 還沒有今天的日線：先不存，等下一次排程再算
                 print("picks skipped: signal_date", picks.get("signal_date"), "not today")
             elif picks.get("items"):
@@ -209,7 +223,10 @@ def main(argv: list[str]) -> int:
             results = score_day(entry, day) or None
         late = {}
         for d in (arch.get("days") or [])[:8]:   # 最近幾天漏掉的對答案
-            if d["date"] < day and d.get("picks") and not d.get("results"):
+            res = d.get("results") or []
+            n = len((d.get("picks") or {}).get("items") or [])
+            # 沒對答案、只對到一部分、或舊版沒檢查過期資料的，都重算一次
+            if d["date"] < day and n and (len(res) < n or any("stale" not in r for r in res)):
                 late[d["date"]] = score_day(d, d["date"])
                 print("late scoring", d["date"], len(late[d["date"]]))
         arch = update(arch, snap, now, picks, results, late)
