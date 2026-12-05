@@ -14,7 +14,7 @@ import cloudstore
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-APP_VERSION = "15.7.0"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
+APP_VERSION = "15.7.1"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
 
 app = FastAPI(title="台股作戰室 API", version=APP_VERSION)
 _raw = os.getenv("ALLOWED_ORIGINS",
@@ -975,8 +975,8 @@ def analyze_chip_4d(chip:dict,margin:dict)->dict:
     elif fo<0: score-=15; risks.append(f"外資賣超 {abs(fo)/1000:,.0f} 張")
     if tr>0: score+=10; reasons.append(f"投信買超 {tr/1000:,.0f} 張")
     elif tr<0: score-=5; risks.append(f"投信賣超 {abs(tr)/1000:,.0f} 張")
-    if tot>0: reasons.append(f"三大法人合計買超 {tot:,} 張")
-    elif tot<0: risks.append(f"三大法人合計賣超 {abs(tot):,} 張")
+    if tot>0: reasons.append(f"三大法人合計買超 {tot/1000:,.0f} 張")
+    elif tot<0: risks.append(f"三大法人合計賣超 {abs(tot)/1000:,.0f} 張")
     mc=margin.get("margin_change") or 0
     if margin.get("data_available"):
         if mc<0: score+=5; reasons.append(f"融資減少 {abs(mc):,} 張")
