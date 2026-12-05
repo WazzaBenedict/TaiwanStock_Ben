@@ -173,3 +173,12 @@ def test_tax_uses_fill_date():
     assert f.tax_rate(daytrade=True, on="2028-01-03") == 0.003
     assert f.tax_rate(daytrade=True, on="2017-01-10") == 0.003
     assert f.tax_rate(etf="bond", on="2026-12-22") == 0.0 and f.tax_rate(etf="bond", on="2027-01-04") == 0.001
+
+
+def test_score_ex_div_gap_vs_reference_rule_unchanged():
+    from pipeline import picks as P
+    pick = {"code": "1102", "name": "亞泥", "close": 40.0, "buy_b_max": P.floor_tick(40.0 * P.B_GAP)}
+    bar = {"o": 37.25, "h": 38.0, "l": 37.0, "c": 37.8, "div": 2.2}   # 1102 2025-07-17 除息 2.2
+    r = P.score(pick, bar)
+    assert r["ex_div"] and r["gap_pct"] == round((37.25 / 37.8 - 1) * 100, 2) and r["gap_pct_raw"] == -6.87
+    assert r["b_taken"] is True          # B 觸發規則沒改（要不要改是使用者決定）

@@ -7,7 +7,7 @@ function safeBind(id, evt, fn) {
   try { var el=document.getElementById(id); if(el) el.addEventListener(evt,fn); } catch(e){}
 }
 
-var FRONTEND_VERSION="15.6.0";
+var FRONTEND_VERSION="15.7.0";
 // 美股功能先收起來（程式碼保留）。要恢復請改成 true。
 var ENABLE_US=false;
 
@@ -24,6 +24,7 @@ function initFeeSetting(){
     if(typeof CURRENT_ID!=="undefined"&&CURRENT_ID&&typeof loadTradePlanV2==="function")loadTradePlanV2(CURRENT_ID);};}
 }
 var RELEASE_NOTES=[
+  "V15.7：每週體檢第 4 輪。⚡ 當沖分頁最上方直接顯示每天的 5 檔（進場價、停損），不用再切到報告；除息日的 0050 開盤跳空與漲跌改用平盤價（昨收扣股利），不再把配息算成下跌；台股休市日（例如 12/25）不再產生候選與報告；Yahoo 前一天收盤晚到時不再拿兩天前的收盤比；收盤重算抓不齊時不會蓋掉完整結果；回測依成交日期計稅；個股分析的英文理由改成中文、外資投信改用正確的張數（原本多了 1000 倍）；個股分析第二次打開同一檔幾乎即時（證交所資料改成每天只抓一次）；手機字級、點擊範圍與按鈕對比度補強。",
   "V15.6：每週體檢第 3 輪。排程延後到隔天才跑時，會自動補上前一天的收盤總結與當沖 5 檔對答案（11/23、11/25 已補回）；修正候選誤用前一天收盤資料的問題（11/24、11/26 的 B 版改用真正的昨收重算，B 版累計從 5 筆 −1,031 元更正為 5 筆 −3,676 元）；Yahoo 收盤價晚到時先等或用最新成交價補。研究室的跌深買、200 日線、趨勢規則改成隔天開盤才進出，不再偷看當天收盤；去掉停牌與假日的假 K 棒。證交稅依成交日期計算（債券 ETF 2027 起恢復課稅、當沖減半到 2027 年底）。交易計畫的歷史回測改用含股利的還原價。圖表元件改成需要時才下載，首頁更快。",
   "V15.5.1：效能小修。總覽的今日卡與每日報告不再等登入與圖表元件，第一次打開約快 1.5 秒；交易計畫卡（進場價、目標價）後端計算快約 10 倍；自選股先顯示上次價格；系統健康檢查改成打開「帳號」頁才跑。",
   "V15.5：每週體檢第 2 輪。研究室與帳本的 0050 影子改用含股利的還原價（除息日不再出現假的下跌）；當沖 5 檔改成收盤後就先算好「下個交易日」的候選，首頁與報告頁直接顯示，不再因排程延後而整天沒有候選；已對答案的日子也保留個股回測表與進場價；開盤方向 ±0.05% 內算持平；帳本同一天買賣優先配成當沖；排程改到冷門時段並多排幾次；手機報告表更好讀、當沖不做的日子加警示。",
@@ -1131,7 +1132,7 @@ function renderTradePlanV4(ai) {
     tpBox.style.display="block";
     setTxt("tpEntryZone",(ez_lo&&ez_hi)?f(ez_lo)+" ~ "+f(ez_hi):"—");
     setTxt("tpSupport",sup?f(sup):"—");setTxt("tpResistance",res?f(res):"—");
-    setTxt("tpStrategy",({"Trend Following":"順勢","Pullback Entry":"拉回進場","Reversal Bounce":"超跌反彈","Range Bound":"區間盤整","ETF Trend":"ETF 趨勢"})[strat]||strat||"—");setTxt("tpFinalScore",fs!=null?fs+"/100":"—");
+    setTxt("tpStrategy",({"Trend Following":"順勢","Pullback Entry":"拉回進場","Reversal Bounce":"超跌反彈","Range Bound":"區間盤整","ETF Trend":"ETF 趨勢","Overheated":"過熱","False Breakout Risk":"假突破風險"})[strat]||strat||"—");setTxt("tpFinalScore",fs!=null?fs+"/100":"—");
   } else tpBox.style.display="none";
   if(ai.trade_valid===false&&ai.signal==="BUY"){var s=$I("aiSummary");if(s)s.textContent="⚠️ 交易點位暫不合理，建議觀察。"+(ai.summary||"");}
   if(ai.trade_valid===false){var rrEl=$I("aiRr");if(rrEl){rrEl.textContent="—";rrEl.className="aiq-val";}}

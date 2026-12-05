@@ -14,7 +14,7 @@ import cloudstore
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-APP_VERSION = "15.6.0"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
+APP_VERSION = "15.7.0"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
 
 app = FastAPI(title="台股作戰室 API", version=APP_VERSION)
 _raw = os.getenv("ALLOWED_ORIGINS",
@@ -246,19 +246,19 @@ def detect_overheat(row: pd.Series, cp: float, chg_pct: float,
     flags = []
     def _g(col): return float(row[col]) if col in row.index and pd.notna(row.get(col)) else None
     rsi=_g("RSI"); ma20=_g("MA20")
-    if rsi and rsi>72: flags.append(f"RSI {rsi:.1f} overbought (>72)")
-    if chg_pct and chg_pct>6: flags.append(f"Today +{chg_pct:.1f}% (>6% hot)")
+    if rsi and rsi>72: flags.append(f"RSI {rsi:.1f} 過熱（>72）")
+    if chg_pct and chg_pct>6: flags.append(f"今天漲 {chg_pct:.1f}%（>6% 偏熱）")
     if ma20 and ma20>0 and cp>0:
         dev=(cp-ma20)/ma20*100
-        if dev>8: flags.append(f"Price {dev:.1f}% above MA20 (>8%)")
+        if dev>8: flags.append(f"股價高於 20 日線 {dev:.1f}%（>8%）")
     if price_df is not None and not price_df.empty:
         closes=price_df["收盤價"].dropna()
         if len(closes)>=5:
             g5=(cp-float(closes.iloc[-5]))/float(closes.iloc[-5])*100
-            if g5>10: flags.append(f"5-day gain +{g5:.1f}% (>10%)")
+            if g5>10: flags.append(f"5 天漲 {g5:.1f}%（>10%）")
         if len(closes)>=10:
             g10=(cp-float(closes.iloc[-10]))/float(closes.iloc[-10])*100
-            if g10>18: flags.append(f"10-day gain +{g10:.1f}% (>18%)")
+            if g10>18: flags.append(f"10 天漲 {g10:.1f}%（>18%）")
     return flags
 
 def detect_false_breakout(row: pd.Series, cp: float, vol_ratio: float,
@@ -268,13 +268,13 @@ def detect_false_breakout(row: pd.Series, cp: float, vol_ratio: float,
     tail20=price_df.tail(20)
     res=float(tail20.get("最高價",tail20["收盤價"]).max())
     if res and cp>=res*0.99 and vol_ratio<1.2:
-        flags.append("Breakout without volume confirmation (<1.2x avg)")
+        flags.append("突破但量能不足（< 均量 1.2 倍）")
     if not tail20.empty and "最高價" in tail20.columns and "最低價" in tail20.columns:
         last=tail20.iloc[-1]
         hi_=float(last.get("最高價",cp)); lo_=float(last.get("最低價",cp)); cl_=float(last.get("收盤價",cp))
         if hi_>lo_ and vol_ratio>=2.0:
             upper_shadow=(hi_-cl_)/(hi_-lo_)
-            if upper_shadow>0.6: flags.append("Long upper wick + high volume (distribution signal)")
+            if upper_shadow>0.6: flags.append("爆量長上影線（可能有人出貨）")
     return flags
 
 def build_trade_plan(row: pd.Series, cp: float, signal: str,
@@ -319,14 +319,14 @@ def build_trade_plan(row: pd.Series, cp: float, signal: str,
                 "target_price":None,"stop_loss":None,"risk_reward_ratio":None,
                 "entry_status":"BAD_SETUP","trade_valid":False,
                 "trade_note":"Trade levels invalid (sl≥ep or tp≤ep)",
-                "risk_reason":["Trade levels not valid (sl≥ep or tp≤ep)"],
+                "risk_reason":["點位不合理（停損 ≥ 進場或目標 ≤ 進場）"],
                 "recent_support":sup,"recent_resistance":res,"support_zone":None,"resistance_zone":None}
 
     rr = compute_rr(ep, sl, tp)
     tv = rr is not None and rr>=1.5
     ez_lo=round(ep*0.995,4); ez_hi=round(ep*1.005,4)
     risk_reason=[]
-    if not tv: risk_reason.append(f"RR {rr}x insufficient (need ≥1.5)")
+    if not tv: risk_reason.append(f"報酬風險比 {rr} 倍，不到 1.5 倍")
     return {
         "entry_price":ep,"entry_zone_low":ez_lo,"entry_zone_high":ez_hi,
         "target_price":tp,"stop_loss":sl,"risk_reward_ratio":rr,
@@ -561,13 +561,14 @@ def build_tw_ai_signal(row: pd.Series, cp: float, winrate_info: dict,
     else: trade_status="AVOID"
 
     entry_reason=[]
-    if ts>=70: entry_reason.append(f"Technical score {ts}/100")
-    if strat: entry_reason.append(f"Strategy: {strat}")
-    if rr and rr>=1.5: entry_reason.append(f"RR {rr}x ≥ 1.5")
+    sz={"Trend Following":"順勢","Pullback Entry":"拉回進場","Reversal Bounce":"超跌反彈","Range Bound":"區間盤整","ETF Trend":"ETF 趨勢","Overheated":"過熱","False Breakout Risk":"假突破風險"}.get(strat,strat)
+    if ts>=70: entry_reason.append(f"技術分 {ts}/100")
+    if strat: entry_reason.append(f"型態：{sz}")
+    if rr and rr>=1.5: entry_reason.append(f"報酬風險比 {rr} 倍（≥ 1.5）")
 
     risk_reason=list(plan.get("risk_reason",[]))+overheat[:2]+fb[:1]
 
-    summary=(f"技術分 {ts}/100｜{strat}｜"
+    summary=(f"技術分 {ts}/100｜{sz}｜"
              +("整體條件符合，可考慮入場。" if signal=="BUY" and tv else
                 "訊號偏正但尚未完全確認，建議觀察。" if signal=="WATCH" else
                 "技術面偏弱或點位不合理，建議保守觀望。"))
@@ -910,24 +911,42 @@ def analyze_technical_4d(df:pd.DataFrame,latest:pd.Series,cp:float)->dict:
            "atr":round(atr,2) if atr else None,"rsi":_f(rsi),"macd":_f(macd,4),
            "reasons":reasons[:4],"risks":risks[:3]}
 
+# 全市場 T86／MI_MARGN 一天一份、所有股票共用：快取整張表（有資料 6 小時、確定沒資料 15 分鐘），網路錯誤不快取
+_twse_day_cache: dict[str, tuple[dict|None, float]] = {}
+_twse_day_locks: dict[str, asyncio.Lock] = {}
+TWSE_DAY_TTL_HIT=6*3600; TWSE_DAY_TTL_MISS=900
+
+async def _twse_day_table(url:str) -> dict|None:
+    """回傳 {股票代號: row}；那天沒資料回 None。同一個 url 同時只下載一次。"""
+    def _fresh(h): return h and time.time()-h[1] < (TWSE_DAY_TTL_HIT if h[0] else TWSE_DAY_TTL_MISS)
+    h=_twse_day_cache.get(url)
+    if _fresh(h): return h[0]
+    async with _twse_day_locks.setdefault(url, asyncio.Lock()):
+        h=_twse_day_cache.get(url)
+        if _fresh(h): return h[0]
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT,follow_redirects=True) as cl:
+            r=await cl.get(url)
+        if r.status_code!=200: raise RuntimeError(f"HTTP {r.status_code}")
+        rows=r.json().get("data",[])
+        idx={str(x[0]).strip():x for x in rows if x} if rows else None
+        if len(_twse_day_cache)>60: _twse_day_cache.clear()
+        _twse_day_cache[url]=(idx,time.time()); return idx
+
 async def fetch_chip_data(sid:str)->dict:
     today=datetime.today()
     for delta in range(7):
         dt=(today-timedelta(days=delta)).strftime("%Y%m%d")
         try:
-            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT,follow_redirects=True) as cl:
-                r=await cl.get(f"https://www.twse.com.tw/rwd/zh/fund/T86?date={dt}&selectType=ALL&response=json")
-                if r.status_code!=200: continue
-                rows=r.json().get("data",[])
-                if not rows: continue
-                row=next((x for x in rows if str(x[0]).strip()==sid),None)
-                if not row: continue
-                def _p(x):
-                    try: return int(str(x).replace(",","").replace("─","0"))
-                    except: return 0
-                f=_p(row[4]) if len(row)>4 else 0; t=_p(row[10]) if len(row)>10 else 0; d=_p(row[11]) if len(row)>11 else 0
-                return{"date":dt,"foreign_net_buy":f,"investment_trust_net_buy":t,"dealer_net_buy":d,
-                       "three_major_total":f+t+d,"data_available":True}
+            idx=await _twse_day_table(f"https://www.twse.com.tw/rwd/zh/fund/T86?date={dt}&selectType=ALL&response=json")
+            if not idx: continue
+            row=idx.get(sid)
+            if not row: continue
+            def _p(x):
+                try: return int(str(x).replace(",","").replace("─","0"))
+                except: return 0
+            f=_p(row[4]) if len(row)>4 else 0; t=_p(row[10]) if len(row)>10 else 0; d=_p(row[11]) if len(row)>11 else 0
+            return{"date":dt,"foreign_net_buy":f,"investment_trust_net_buy":t,"dealer_net_buy":d,
+                   "three_major_total":f+t+d,"data_available":True}
         except: continue
     return{"date":None,"foreign_net_buy":None,"investment_trust_net_buy":None,"dealer_net_buy":None,"data_available":False}
 
@@ -936,16 +955,13 @@ async def fetch_margin_data(sid:str)->dict:
     for delta in range(7):
         dt=(today-timedelta(days=delta)).strftime("%Y%m%d")
         try:
-            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT,follow_redirects=True) as cl:
-                r=await cl.get(f"https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date={dt}&selectType=ALL&response=json")
-                if r.status_code!=200: continue
-                rows=r.json().get("data",[])
-                row=next((x for x in rows if str(x[0]).strip()==sid),None)
-                if not row or len(row)<14: continue
-                def _p(x):
-                    try: return int(str(x).replace(",",""))
-                    except: return 0
-                return{"date":dt,"margin_balance":_p(row[3]),"margin_change":_p(row[4]),"short_balance":_p(row[8]),"short_change":_p(row[9]),"data_available":True}
+            idx=await _twse_day_table(f"https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date={dt}&selectType=ALL&response=json")
+            row=(idx or {}).get(sid)
+            if not row or len(row)<14: continue
+            def _p(x):
+                try: return int(str(x).replace(",",""))
+                except: return 0
+            return{"date":dt,"margin_balance":_p(row[3]),"margin_change":_p(row[4]),"short_balance":_p(row[8]),"short_change":_p(row[9]),"data_available":True}
         except: continue
     return{"date":None,"margin_balance":None,"margin_change":None,"short_balance":None,"short_change":None,"data_available":False}
 
@@ -955,10 +971,10 @@ def analyze_chip_4d(chip:dict,margin:dict)->dict:
         return{"score":None,"rating":"資料不足","reasons":["籌碼資料暫時無法取得"],"risks":[]}
     fo=chip.get("foreign_net_buy") or 0; tr=chip.get("investment_trust_net_buy") or 0
     dl=chip.get("dealer_net_buy") or 0; tot=fo+tr+dl
-    if fo>0: score+=15; reasons.append(f"外資買超 {fo:,} 張")
-    elif fo<0: score-=15; risks.append(f"外資賣超 {abs(fo):,} 張")
-    if tr>0: score+=10; reasons.append(f"投信買超 {tr:,} 張")
-    elif tr<0: score-=5; risks.append(f"投信賣超 {abs(tr):,} 張")
+    if fo>0: score+=15; reasons.append(f"外資買超 {fo/1000:,.0f} 張")
+    elif fo<0: score-=15; risks.append(f"外資賣超 {abs(fo)/1000:,.0f} 張")
+    if tr>0: score+=10; reasons.append(f"投信買超 {tr/1000:,.0f} 張")
+    elif tr<0: score-=5; risks.append(f"投信賣超 {abs(tr)/1000:,.0f} 張")
     if tot>0: reasons.append(f"三大法人合計買超 {tot:,} 張")
     elif tot<0: risks.append(f"三大法人合計賣超 {abs(tot):,} 張")
     mc=margin.get("margin_change") or 0
@@ -1845,30 +1861,35 @@ async def get_realtime(stock_id:str):
     if not q: raise HTTPException(404,detail="找不到即時報價")
     return q
 
+_tw_4d_cache: dict[str, tuple[dict, float]] = {}; TW_4D_TTL=180
+
 @app.get("/api/analysis-4d/{stock_id}")
 async def get_analysis_4d(stock_id:str):
     if not re.match(r"^\d{4,6}[A-Z]?$",stock_id): raise HTTPException(400,detail="股票代號格式錯誤")
+    hit=_tw_4d_cache.get(stock_id)
+    if hit and time.time()-hit[1]<TW_4D_TTL: return hit[0]
     try:
         at=asyncio.create_task(_fname(stock_id))
-        df,dsrc=await fetch_tw_history(stock_id,lookback_days=400)
+        side=asyncio.gather(fetch_fundamental_data(stock_id),fetch_chip_data(stock_id),fetch_margin_data(stock_id))
+        mt=asyncio.create_task(asyncio.wait_for(fetch_macro_context(),timeout=5))
+        (df,dsrc),rt=await asyncio.gather(fetch_tw_history(stock_id,lookback_days=400),fetch_tw_quote(stock_id))
         an=await at; sname=get_stock_name(stock_id,an); lr=None
-        rt=await fetch_tw_quote(stock_id)
         if df.empty: cp=float(rt["price"]) if rt and rt.get("price") else 0.0
         else:
             df=compute_all_indicators(df); lr=df.iloc[-1]
             cp=float(rt["price"]) if rt and rt.get("price") else float(lr["收盤價"])
-        news,fu,chip,margin=await asyncio.gather(
-            fetch_news(stock_id,sname),fetch_fundamental_data(stock_id),
-            fetch_chip_data(stock_id),fetch_margin_data(stock_id))
+        news=await fetch_news(stock_id,sname); fu,chip,margin=await side
         te=analyze_technical_4d(df,lr,cp) if not df.empty and lr is not None else{"score":None,"rating":"資料不足","trend":"—","reasons":[],"risks":[]}
         fud=analyze_fundamental_4d(fu); chd=analyze_chip_4d(chip,margin); nwd=analyze_news_4d(news)
         ovd=compute_overall_4d(fud,te,chd,nwd)
-        try: macro=await asyncio.wait_for(fetch_macro_context(),timeout=5)
+        try: macro=await mt
         except: macro={}
         ai4d=compute_4d_ai_signal(ovd,fud,te,chd,nwd,lr,cp,macro)
-        return{"stock_id":stock_id,"stock_name":sname,"cur_price":cp,"data_source":dsrc,
+        out={"stock_id":stock_id,"stock_name":sname,"cur_price":cp,"data_source":dsrc,
                "analysis_4d":{"fundamental":fud,"technical":te,"chip":chd,"news":nwd,"overall":ovd},
                "ai_signal":ai4d,"news":news}
+        if not df.empty: _tw_4d_cache[stock_id]=(out,time.time())
+        return out
     except Exception as e:
         return{"stock_id":stock_id,"stock_name":get_stock_name(stock_id),"error":str(e),
                "analysis_4d":None,"ai_signal":_empty_ai("WATCH","四面向資料暫時無法取得"),"news":[]}

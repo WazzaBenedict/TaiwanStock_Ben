@@ -31,9 +31,9 @@ class Costs:
     def buy_rate(self, price: float | None = None) -> float:
         return self._fee_rate_at(price) + self.slippage
 
-    def sell_rate(self, etf: bool | str = False, price: float | None = None) -> float:
-        return self._fee_rate_at(price) + self.tax(etf) + self.slippage
+    def sell_rate(self, etf: bool | str = False, price: float | None = None, on: str | None = None) -> float:
+        return self._fee_rate_at(price) + self.tax(etf, on) + self.slippage
 
-    def tax(self, etf: bool | str = False) -> float:
-        """etf 可傳 True / False / "bond"（債券 ETF 免證交稅）。"""
-        return self.broker.tax_rate(etf)
+    def tax(self, etf: bool | str = False, on: str | None = None) -> float:
+        """etf 可傳 True / False / "bond"（債券 ETF 免證交稅）。on：成交日，回測要傳。"""
+        return self.broker.tax_rate(etf, on=on)

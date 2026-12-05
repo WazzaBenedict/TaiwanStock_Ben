@@ -20,10 +20,27 @@ from pipeline import picks as P
 TPE = timezone(timedelta(hours=8))
 STORE = Path(__file__).resolve().parent / "reports.json"
 MAX_DAYS = 60
+# TWSE 平日休市日。openapi 只列下一年度，當年度剩下的寫死（2025-12-25 起行憲紀念日恢復放假）。
+HOLIDAYS: set[str] = {"2026-12-25"}
+
+
+def load_holidays() -> None:
+    """從 TWSE openapi 補休市日（民國 1160101 → 2027-01-01）。抓不到就只用寫死的清單。"""
+    try:
+        for r in httpx.get("https://openapi.twse.com.tw/v1/holidaySchedule/holidaySchedule", timeout=20).json():
+            d, name = str(r.get("Date", "")), r.get("Name", "")
+            if len(d) == 7 and d.isdigit() and "交易日" not in name:   # 「開始交易日／最後交易日」有開盤
+                HOLIDAYS.add(f"{int(d[:3]) + 1911}-{d[3:5]}-{d[5:]}")
+    except Exception as e:
+        print("holidays failed:", type(e).__name__)
+
+
+def is_trading_day(d) -> bool:
+    return d.weekday() < 5 and d.isoformat() not in HOLIDAYS
 
 
 def phase(now: datetime) -> str | None:
-    if now.weekday() >= 5:
+    if not is_trading_day(now.date()):
         return None
     hm = (now.hour, now.minute)
     return "pre" if hm < (9, 0) else ("close" if hm >= (13, 35) else None)
@@ -69,7 +86,8 @@ def update(arch: dict, snap: dict, now: datetime, picks: dict | None = None, res
         if sec:
             e = days.setdefault(day, {"date": day})
             e["close"] = sec
-            if results:   # 19:00 收盤價定稿時重算，蓋掉 13:45 的初步結果
+            # 19:00 收盤價定稿時重算，蓋掉 13:45 的初步結果；抓不齊（部分 Yahoo 失敗）時不蓋掉較完整的那份
+            if results and len(results) >= len(e.get("results") or []):
                 e["results"] = results
     # 排程延後到隔天（甚至過了午夜）才跑：補上前一個交易日漏掉的收盤總結與對答案
     lb = (snap.get("last_bar") or {}).get("date")
@@ -97,12 +115,12 @@ def update(arch: dict, snap: dict, now: datetime, picks: dict | None = None, res
 
 
 def target_day(now: datetime) -> str:
-    """下一份當沖候選是給哪一天用的：交易日 09:00 前是今天，否則是下一個平日（國定假日不另外判斷）。"""
+    """下一份當沖候選是給哪一天用的：交易日 09:00 前是今天，否則是下一個交易日（跳過週末與休市日）。"""
     d = now.date()
-    if now.weekday() < 5 and (now.hour, now.minute) < (9, 0):
+    if is_trading_day(d) and (now.hour, now.minute) < (9, 0):
         return d.isoformat()
     d += timedelta(days=1)
-    while d.weekday() >= 5:
+    while not is_trading_day(d):
         d += timedelta(days=1)
     return d.isoformat()
 
@@ -148,7 +166,8 @@ def score_day(entry: dict, day: str) -> list[dict]:
                 bars = P.daily(cl, p["code"], p["mkt"], "1mo")
                 i = next((k for k, b in enumerate(bars) if b["d"] == day), None)
                 if i is not None:
-                    out.append(mark_stale(P.score(p, bars[i]), p, bars[i - 1]["c"] if i else None, bars[i]))
+                    prev = bars[i - 1]["c"] if i and not bars[i].get("after_gap") else None
+                    out.append(mark_stale(P.score(p, bars[i]), p, prev, bars[i]))
             except Exception as e:
                 print("score failed", p["code"], type(e).__name__, str(e)[:80])
     return out
@@ -178,6 +197,7 @@ def main(argv: list[str]) -> int:
     src = Path(argv[1]) if len(argv) > 1 else root / "public" / "data" / "today.json"
     out = Path(argv[2]) if len(argv) > 2 else root / "public" / "data" / "reports.json"
     now = datetime.now(TPE)
+    load_holidays()
     arch = load()
     try:
         snap = json.loads(src.read_text(encoding="utf-8"))
@@ -198,8 +218,8 @@ def main(argv: list[str]) -> int:
     tday = target_day(now)
     have = any(d.get("date") == tday and d.get("picks") for d in arch.get("days", [])) \
         or (arch.get("next_picks") or {}).get("for_date") == tday
-    after_close = now.weekday() < 5 and (now.hour, now.minute) >= (13, 35)
-    if not have and (after_close or tday == now.date().isoformat() or now.weekday() >= 5):
+    after_close = is_trading_day(now.date()) and (now.hour, now.minute) >= (13, 35)
+    if not have and (after_close or tday == now.date().isoformat() or not is_trading_day(now.date())):
         try:
             picks = P.build()
             if picks.get("stale"):
