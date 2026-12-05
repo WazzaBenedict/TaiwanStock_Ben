@@ -114,8 +114,11 @@ def score(pick: dict, bar: dict, fees: BrokerFees | None = None) -> dict:
     taken = round(o, 2) <= round(pick["buy_b_max"], 2) and not over_cap
     if over_cap:
         net0 = net1 = 0
+    div = bar.get("div") or 0.0
+    ref = pick["close"] - div if 0 < div < pick["close"] else pick["close"]   # 平盤價：除息日扣掉股利
     return {"code": pick["code"], "name": pick["name"], "open": round(o, 2), "close": round(c, 2),
-            "gap_pct": round((o / pick["close"] - 1) * 100, 2), "stop_hit": hit,
+            "gap_pct": round((o / ref - 1) * 100, 2), "gap_pct_raw": round((o / pick["close"] - 1) * 100, 2),
+            "ex_div": div > 0, "stop_hit": hit,
             "over_cap": over_cap, "a_net": round(net0), "a_net_tick1": round(net1), "b_taken": taken,
             "b_net": round(net0) if taken else 0, "b_net_tick1": round(net1) if taken else 0}
 
@@ -124,8 +127,8 @@ def score(pick: dict, bar: dict, fees: BrokerFees | None = None) -> dict:
 BT_START, BT_OOS = "2023-06-01", "2025-01-01"
 
 
-def _net_pct(buy: float, sell: float, fees: BrokerFees) -> float:
-    return fees.round_trip(buy, sell, 1000, daytrade=True)["net_pnl"] / (buy * 1000) * 100
+def _net_pct(buy: float, sell: float, fees: BrokerFees, on: str | None = None) -> float:
+    return fees.round_trip(buy, sell, 1000, daytrade=True, on=on)["net_pnl"] / (buy * 1000) * 100
 
 
 def bt_trade(o: float, h: float, low: float, c: float, target: float | None, fees: BrokerFees, slip: int = 0) -> float:
@@ -247,12 +250,14 @@ def punished(cl: httpx.Client) -> set[str]:
 
 def daily(cl: httpx.Client, code: str, mkt: str, rng: str = "2y", pending: list | None = None) -> list[dict]:
     """日線。pending 有給時，把「有開盤價但收盤價還沒出來」的日期放進去（Yahoo 收盤資料常晚到）。"""
-    r = cl.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{code}.{mkt}", params={"range": rng, "interval": "1d"})
+    r = cl.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{code}.{mkt}", params={"range": rng, "interval": "1d", "events": "div"})
     r.raise_for_status()
     res = r.json()["chart"]["result"][0]
     q = res["indicators"]["quote"][0]
     off = res["meta"].get("gmtoffset", 0)
-    out = []
+    divs = {time.strftime("%Y-%m-%d", time.gmtime(int(v["date"]) + off)): float(v["amount"])
+            for v in ((res.get("events") or {}).get("dividends") or {}).values()}
+    out, gap = [], False
     for i, ts in enumerate(res.get("timestamp") or []):
         o, h, low, c, v = (q[k][i] for k in ("open", "high", "low", "close", "volume"))
         if c is None and o and i == len(res["timestamp"]) - 1:
@@ -262,11 +267,14 @@ def daily(cl: httpx.Client, code: str, mkt: str, rng: str = "2y", pending: list 
         if pending is not None and o and c is None:
             pending.append(d)
         if None in (o, h, low, c, v) or v <= 0 or o <= 0:
+            gap = gap or bool(o and c is None)   # 有開盤卻沒收盤 = 有交易但 Yahoo 還沒給收盤，下一根的「前一天」不可信
             continue
         if out and out[-1]["d"] == d:
             continue
         # Yahoo 給的是 float32，28.85 會變 28.850000381；四捨五入到分，避免「等於限價」被判成高於
-        out.append({"d": d, "o": round(o, 2), "h": round(h, 2), "l": round(low, 2), "c": round(c, 2), "v": v})
+        out.append({"d": d, "o": round(o, 2), "h": round(h, 2), "l": round(low, 2), "c": round(c, 2), "v": v, "div": divs.get(d, 0.0),
+                    **({"after_gap": True} if gap else {})})
+        gap = False
     return out
 
 

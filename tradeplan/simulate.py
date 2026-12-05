@@ -124,7 +124,7 @@ def _update_stop(pos: dict, close: float, atr: float, rules: PlanRules) -> None:
 def _close(pos, d, px, reason, dates, ck) -> dict:
     costs, etf = ck
     cost_in = pos["fill"] * (1 + costs.buy_rate(float(pos["fill"])))
-    proceeds = px * (1 - costs.sell_rate(etf, float(px)))
+    proceeds = px * (1 - costs.sell_rate(etf, float(px), on=str(dates[d])[:10]))
     risk = max(pos["fill"] - pos["stop0"], 1e-9)
     return {"setup_date": pos["setup_date"], "entry_date": dates[pos["i"]], "exit_date": dates[d],
             "entry": round(float(pos["fill"]), 2), "exit": round(float(px), 2),

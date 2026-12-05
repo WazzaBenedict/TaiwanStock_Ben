@@ -99,3 +99,14 @@ def test_hit_log_counts_misses_and_baseline_separately():
            {"date": "d3", "pred_pct": 0.5, "sox_pct": 0.4, "actual_pct": None}]     # 尚未有結果
     s = Hh.summarize(log)
     assert (s["n"], s["hits"], s["baseline_hits"], s["hit_rate_pct"]) == (2, 1, 1, 50)
+
+
+def test_ex_div_gap_uses_reference_price():
+    # 0050 2026-01-22 除息 1.0：昨收 71.85、開 71.9、收 71.8 → 實際是開高 1.48%、漲 1.34%，不是平盤／小跌
+    prev = {"d": "2026-01-21", "o": 71.0, "c": 71.85, "div": 0.0}
+    bar = {"d": "2026-01-22", "o": 71.9, "c": 71.8, "div": 1.0}
+    assert S.ref_prev(prev, bar) == 70.85
+    assert S.pct(bar["o"], S.ref_prev(prev, bar)) == 1.48
+    row = S.watch_row("0050", [prev, bar], {}, set())
+    assert row["chg_pct"] == 1.34 and row["ex_div"] is True
+    assert S.ref_prev(prev, dict(bar, div=0.0)) == 71.85      # 一般日子不變

@@ -76,8 +76,8 @@ var REPORTS=(function(){
     if(data.err){box.innerHTML='<div class="rp-na">報告載入失敗，請稍後重新整理。</div>';return;}
     var days=data.days||[],nx=nextDay();
     var h='<div class="rp-sub">當沖 5 檔模擬成績<span class="rp-hint">已對答案 '+(data.picks_days||0)+' 天</span></div>'+totalsHtml()+'<div class="rp-caution">'+e((data.picks_rule||{}).note||"")+'</div>';
-    h+='<div class="rp-sub">每日報告<span class="rp-hint">交易日開盤前與收盤後自動存檔，保留最近 60 天</span></div>';
     if(nx)h+='<div class="rp-sub">下個交易日的當沖 5 檔<span class="rp-hint">'+e(nx.date.slice(5).replace("-","/"))+' '+wk(nx.date)+'，根據 '+e(String(nx.picks.signal_date||"").slice(5).replace("-","/"))+' 收盤算出</span></div>'+picksTable(nx);
+    h+='<div class="rp-sub">歷史報告<span class="rp-hint">交易日開盤前與收盤後自動存檔，保留最近 60 天</span></div>';
     h+=days.length?days.map(function(d,i){return dayHtml(d,i===0);}).join(""):'<div class="rp-empty">第一份報告會在下一個交易日開盤前自動出現，之後每天累積。</div>';
     box.innerHTML=h;bind(box);
   }
@@ -98,10 +98,22 @@ var REPORTS=(function(){
     h+=picksTable(d)||'<div class="rp-hint">這天沒有當沖 5 檔候選。'+why+'</div>';
     box.innerHTML=h;box.style.display="block";bind(box);
   }
+  // v15.6.1 ⚡ 當沖分頁頂端：每天固定 5 檔的精簡卡，完整計畫在「報告」
+  function dtCard(){
+    var box=$("rpDt");if(!box)return;
+    var nx=nextDay(),d=data&&!data.err&&(data.days||[])[0],src=nx||(d&&d.picks?{date:d.date,picks:d.picks,pre:d.pre,done:!!(d.results&&d.results.length)}:null);
+    if(!src){box.style.display="none";return;}
+    var concl=(src.pre&&src.pre.conclusion)||(window.TODAY&&TODAY.conclusion)||"";
+    var h='<div class="rp-home-h"><b>'+(nx?"下個交易日":"")+'當沖 5 檔</b><span class="rp-hint">'+e(String(src.date).slice(5).replace("-","/"))+' '+wk(src.date)+(src.done?"，已收盤":"")+'</span><button class="ghost sm" data-hq-go="p-reports">完整計畫</button></div>'
+      +(/不做/.test(concl)&&!src.done?'<div class="rp-caution"><b>盤前結論「當沖不做」</b>：只做模擬追蹤，不要真的掛單。</div>':'')
+      +'<div class="dt5">'+src.picks.items.map(function(x){return '<button class="dt5-i" data-rp-stock="'+e(x.code)+'"><b>'+e(x.code)+'</b>'+e(x.name)+'<span>進場 '+e(x.entry_limit||x.buy_b_max)+'</span><span>停損約 '+e(x.stop_est||fl(Number(x.entry_limit||x.buy_b_max)*0.97))+'</span></button>';}).join("")+'</div>'
+      +'<div class="rp-hint">08:30–09:00 用進場價掛限價買 1 張，開盤價高於進場價就不做；出場規則與回測見「完整計畫」。</div>';
+    box.innerHTML=h;box.style.display="block";bind(box);
+  }
   function load(){
     if(loading)return Promise.resolve();loading=true;
     return fetch("data/reports.json?t="+Math.floor(Date.now()/60000),{cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})
-      .then(function(d){data=d;}).catch(function(){data=data||{days:[],err:1};}).then(function(){loading=false;home();render();});
+      .then(function(d){data=d;}).catch(function(){data=data||{days:[],err:1};}).then(function(){loading=false;home();render();dtCard();});
   }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",load);else load();
   setInterval(function(){if(!document.hidden)load();},10*60*1000);

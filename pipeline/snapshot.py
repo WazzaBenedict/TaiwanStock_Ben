@@ -115,6 +115,12 @@ def conclusion(gap: dict, light: dict) -> str:
     return "；".join(parts) + "。"
 
 
+def ref_prev(prev: dict, bar: dict) -> float:
+    """平盤價（參考價）：昨收扣掉今天的現金股利。除息日用它算跳空與漲跌，才不會把配息當成下跌。"""
+    div = bar.get("div") or 0.0
+    return prev["c"] - div if 0 < div < prev["c"] else prev["c"]
+
+
 def gap_pairs(sox: list[dict], tw: list[dict]) -> tuple[list[float], list[float]]:
     """把每個台股交易日的 0050 跳空，配上「該日之前最近一個美股收盤日」的費半漲跌。"""
     sox_ret = {}
@@ -125,8 +131,8 @@ def gap_pairs(sox: list[dict], tw: list[dict]) -> tuple[list[float], list[float]
     xs, ys = [], []
     j = 0
     for i in range(1, len(tw)):
-        o, pc, d = tw[i]["o"], tw[i - 1]["c"], tw[i]["d"]
-        if not o or not pc:
+        o, pc, d = tw[i]["o"], ref_prev(tw[i - 1], tw[i]), tw[i]["d"]
+        if not o or not pc or tw[i].get("after_gap"):
             continue
         while j + 1 < len(sdays) and sdays[j + 1] < d:
             j += 1
@@ -139,20 +145,25 @@ def gap_pairs(sox: list[dict], tw: list[dict]) -> tuple[list[float], list[float]
 
 # ── 抓資料 ───────────────────────────────────────────────────────
 def yahoo_daily(cl: httpx.Client, symbol: str, rng: str = "2y") -> list[dict]:
-    r = cl.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}", params={"range": rng, "interval": "1d"})
+    r = cl.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}", params={"range": rng, "interval": "1d", "events": "div"})
     r.raise_for_status()
     res = r.json()["chart"]["result"][0]
     q = res["indicators"]["quote"][0]
     off = res["meta"].get("gmtoffset", 0)
-    out = []
+    day = lambda ts: datetime.fromtimestamp(ts + off, timezone.utc).strftime("%Y-%m-%d")
+    divs = {day(int(v["date"])): float(v["amount"]) for v in ((res.get("events") or {}).get("dividends") or {}).values()}
+    out, gap = [], False
     for i, ts in enumerate(res.get("timestamp") or []):
         c = q["close"][i]
         if c is None and q["open"][i] and i == len(res["timestamp"]) - 1:
             c = res["meta"].get("regularMarketPrice")   # 最後一根收盤價晚到時用最新成交價補
         if c is None:
+            gap = gap or bool(q["open"][i])   # 有開盤沒收盤：這天有交易，但收盤還沒出來
             continue
-        d = datetime.fromtimestamp(ts + off, timezone.utc).strftime("%Y-%m-%d")
-        out.append({"d": d, "o": q["open"][i], "h": q["high"][i], "l": q["low"][i], "c": c})
+        d = day(ts)
+        out.append({"d": d, "o": q["open"][i], "h": q["high"][i], "l": q["low"][i], "c": c, "div": divs.get(d, 0.0),
+                    **({"after_gap": True} if gap else {})})
+        gap = False
     return out
 
 
@@ -219,7 +230,8 @@ def watch_row(code: str, bars: list[dict], rev: dict, punished: set) -> dict:
     closes = [b["c"] for b in bars]
     ma200 = sma(closes, 200)
     last, prev = bars[-1], bars[-2]
-    return {"code": code, "date": last["d"], "close": round(last["c"], 2), "chg_pct": pct(last["c"], prev["c"]),
+    return {"code": code, "date": last["d"], "close": round(last["c"], 2), "chg_pct": None if last.get("after_gap") else pct(last["c"], ref_prev(prev, last)),
+            "ex_div": bool(last.get("div")),
             "dist_ma200_pct": pct(last["c"], ma200), "vol20_pct": realized_vol(closes),
             "rev_yoy_pct": (rev.get(code) or {}).get("yoy_pct"), "rev_ym": (rev.get(code) or {}).get("ym"),
             "disposition": code in punished}
@@ -280,9 +292,10 @@ def build(now: datetime | None = None, watch: list[str] | None = None) -> dict:
         snap["gap_estimate"] = gap
 
         # 今日實際（收盤後才有意義）
-        if bars0050 and len(bars0050) > 1 and bars0050[-1]["o"]:
-            last = {"date": bars0050[-1]["d"], "gap_pct": pct(bars0050[-1]["o"], bars0050[-2]["c"]),
-                    "close_chg_pct": pct(bars0050[-1]["c"], bars0050[-2]["c"])}
+        if bars0050 and len(bars0050) > 1 and bars0050[-1]["o"] and not bars0050[-1].get("after_gap"):
+            ref = ref_prev(bars0050[-2], bars0050[-1])
+            last = {"date": bars0050[-1]["d"], "gap_pct": pct(bars0050[-1]["o"], ref),
+                    "close_chg_pct": pct(bars0050[-1]["c"], ref), "ex_div": bool(bars0050[-1].get("div"))}
             snap["last_bar"] = last   # 最近一個交易日（排程延後到隔天才跑時，用來補前一天的收盤總結）
             if last["date"] == now.date().isoformat():
                 snap["actual"] = last

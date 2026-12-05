@@ -59,7 +59,7 @@ header{height:56px;padding:0 20px;background:rgba(10,14,22,.82);backdrop-filter:
 .nav-more,.nav-scrim{display:none}
 
 /* ── Buttons & inputs ── */
-button{font-family:var(--body);font-weight:600;font-size:13.5px;border:1px solid transparent;border-radius:var(--r-sm);background:var(--accent);color:#fff;box-shadow:none;min-height:40px;transition:transform .15s var(--ease),background .2s,border-color .2s,color .2s,box-shadow .2s}
+button{font-family:var(--body);font-weight:600;font-size:13.5px;border:1px solid transparent;border-radius:var(--r-sm);background:#3a6ee0;color:#fff;box-shadow:none;min-height:40px;transition:transform .15s var(--ease),background .2s,border-color .2s,color .2s,box-shadow .2s}
 button:hover{filter:none;transform:translateY(-1px);background:#6199ff;box-shadow:0 6px 16px -8px rgba(79,140,255,.8)}
 button:active{transform:translateY(0) scale(.98)}
 button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--accent-2);outline-offset:2px}
@@ -283,3 +283,18 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulati
   .tabs .tab{min-height:40px}
 }
 .rp-home .rp-scroll{max-width:760px}
+/* v15.6.1 ⚡ 當沖分頁的 5 檔精簡卡 */
+.dt5{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:8px 0}
+.dt5-i{display:flex;flex-wrap:wrap;align-items:baseline;align-content:flex-start;gap:2px 6px;min-height:48px;text-align:left;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;color:var(--text);font-size:13px;font-weight:400;box-shadow:none}
+.dt5-i b{font-family:var(--num);font-weight:600}
+.dt5-i span{flex-basis:100%;font-size:12px;color:var(--muted)}
+
+/* v15.7.0 手機：補齊 12px 字級下限、點擊區至少 40px、回測表不再多出 7px 橫捲 */
+@media(max-width:760px){
+  .rp-table th small,.rp-kpi small,.td-age,.gy-foot,.hq-disclaimer,.lg-form label,.tm-form label,.plan-stat .k,.empty .mini,.bt-lbl,.lb-kind,.lb-hint,.lb-grade,.lb-age,.learn-log{font-size:12px}
+  #p-timemachine [style*="font-size:10px"],#p-timemachine [style*="font-size:11px"],#p-plans [style*="font-size:11px"],#p-learn [style*="font-size:11px"],#p-ledger [style*="font-size:11px"]{font-size:12px!important}
+  .tm-form input,.tm-form select,.lg-form input,.lg-form select,#twPortfolioSel{min-height:40px}
+  .td-news a,.rp-news li{display:block;min-height:40px;padding:8px 0}
+  .rp-bt td,.rp-bt th{padding-left:3px;padding-right:3px}
+  .rp-bt small{white-space:normal}
+}

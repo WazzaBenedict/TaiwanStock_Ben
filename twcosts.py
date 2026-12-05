@@ -100,9 +100,10 @@ class BrokerFees:
         return float(math.floor(price * shares * self.tax_rate(etf, daytrade, on)))
 
     def round_trip(self, buy: float, sell: float, shares: int, etf: bool | str = False,
-                   daytrade: bool = False) -> dict:
+                   daytrade: bool = False, on: str | None = None) -> dict:
+        """on：賣出成交日（回測要傳，稅率看當天的規定）。"""
         fb, fs = self.fee(buy, shares), self.fee(sell, shares)
-        tx = self.tax(sell, shares, etf, daytrade)
+        tx = self.tax(sell, shares, etf, daytrade, on)
         gross = (sell - buy) * shares
         return {"buy_fee": fb, "sell_fee": fs, "tax": tx, "total_cost": fb + fs + tx,
                 "gross_pnl": round(gross, 2), "net_pnl": round(gross - fb - fs - tx, 2)}

@@ -32,11 +32,11 @@ LOG_FILE = Path(__file__).resolve().parent / "research_log.json"
 UA = {"User-Agent": "Mozilla/5.0"}
 
 
-def trade_net(buy: float, sell: float, code: str, daytrade: bool, fees) -> float:
+def trade_net(buy: float, sell: float, code: str, daytrade: bool, fees, on: str | None = None) -> float:
     """每筆約 TRADE_SIZE 元（整張）的扣成本報酬率（小數）。"""
     sh = max(1, round(TRADE_SIZE / buy / 1000)) * 1000
     cost = buy * sh + fees.fee(buy, sh)
-    got = sell * sh - fees.fee(sell, sh) - fees.tax(sell, sh, is_etf(code), daytrade=daytrade)
+    got = sell * sh - fees.fee(sell, sh) - fees.tax(sell, sh, is_etf(code), daytrade=daytrade, on=on)
     return got / cost - 1
 
 
@@ -395,7 +395,7 @@ def evaluate(rule: dict, bars, bench: list[dict], today: str, fees=None, trades=
             if not base:
                 continue
             end = bo["o"] if t.get("sell_at_open") and bo.get("o") else bo["c"]   # 對照組和交易用同一段時間
-            row = {"net": trade_net(t["buy"], t["sell"], code, t["daytrade"], fees), "bench": uncond if uncond is not None else end / base - 1}
+            row = {"net": trade_net(t["buy"], t["sell"], code, t["daytrade"], fees, on=t["d_out"]), "bench": uncond if uncond is not None else end / base - 1}
             if pool_bench is not None:
                 pb = pool_bench.get((t["d_in"], t["d_out"], bool(t.get("at_open"))))
                 if pb is None:
