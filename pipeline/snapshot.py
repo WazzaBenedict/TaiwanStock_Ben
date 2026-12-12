@@ -324,7 +324,8 @@ def main(argv: list[str]) -> int:
     out = Path(argv[1]) if len(argv) > 1 else Path(__file__).resolve().parent.parent / "public" / "data" / "today.json"
     snap = build()
     try:   # 命中紀錄失敗不影響快照本身
-        from pipeline import history
+        from pipeline import history, report
+        report.load_holidays()   # 命中紀錄要跳過休市日（另一個行程，HOLIDAYS 要自己載）
         log = history.update(history.load(), snap)
         snap["hit_log"] = history.summarize(log)
         snap["hit_log"]["persisted"] = history.save(log)

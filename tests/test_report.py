@@ -182,3 +182,29 @@ def test_score_ex_div_gap_vs_reference_rule_unchanged():
     r = P.score(pick, bar)
     assert r["ex_div"] and r["gap_pct"] == round((37.25 / 37.8 - 1) * 100, 2) and r["gap_pct_raw"] == -6.87
     assert r["b_taken"] is True          # B 觸發規則沒改（要不要改是使用者決定）
+
+
+def test_home_view_is_slim_and_keeps_full_archive_intact():
+    a = R.update({"days": [], "next_picks": dict(PICKS, for_date="2026-11-17")}, SNAP, at(6, 52), PICKS)
+    a = R.update(a, SNAP, at(6, 52, day=17), PICKS)
+    a["results_all"]["2026-10-01"] = [{"code": "1102"}]
+    h = R.home_view(a)
+    assert [d["date"] for d in h["days"]] == ["2026-11-17"] and "results_all" not in h
+    assert h["next_picks"]["for_date"] == "2026-11-17" and h["picks_totals"] == a["picks_totals"] and h["home"] is True
+    assert len(a["days"]) == 2 and "2026-10-01" in a["results_all"]   # 不動到完整檔（load() 備援靠它）
+    assert R.home_view({"days": []}) == {"days": [], "home": True}
+
+
+def test_main_writes_home_file_next_to_full(tmp_path, monkeypatch):
+    import json
+    arch = R.update({"days": []}, SNAP, at(6, 52), PICKS)
+    monkeypatch.setattr(R, "STORE", tmp_path / "store.json")
+    monkeypatch.setattr(R, "load", lambda: arch)
+    monkeypatch.setattr(R, "load_holidays", lambda: None)
+    monkeypatch.setattr(R.cloudstore, "push", lambda p: False)
+    monkeypatch.setattr(R.P, "attach_bt", lambda items: None)
+    monkeypatch.setattr(R, "target_day", lambda now: "2026-11-16")   # 已有候選：不去抓網路
+    out = tmp_path / "reports.json"
+    assert R.main(["x", str(tmp_path / "missing.json"), str(out)]) == 0
+    full, home = json.loads(out.read_text("utf-8")), json.loads((tmp_path / "reports-home.json").read_text("utf-8"))
+    assert full["days"] == arch["days"] and home["days"] == arch["days"][:1] and "results_all" not in home

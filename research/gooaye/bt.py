@@ -15,7 +15,7 @@ def stats(eq):
     return dict(cagr=round(((eq.iloc[-1]/eq.iloc[0])**(1/y)-1)*100,1),mdd=round((eq/eq.cummax()-1).min()*100,1),sharpe=round(r.mean()/r.std()*252**.5,2))
 def sim(N=10,look=120,ndown=5,ma=None,start='2014-01-01'):
     hi=C.rolling(look).max(); newhigh=(C>=hi)&(V>=1e8)
-    down=(R<R.shift(1)); dn=down.rolling(ndown).sum()==ndown
+    down=(C<C.shift(1)); dn=down.rolling(ndown).sum()==ndown   # 還原價：除息缺口不算下跌日
     below=(C<C.rolling(ma).mean()) if ma else None
     cash=1.0; pos={}; eq=[]; trades=[]; days=cal[cal>=start]
     for i,t in enumerate(days):

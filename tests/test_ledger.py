@@ -94,3 +94,15 @@ def test_equity_curve_and_plan_slip():
     r = ledger.compute(fills, BARS)
     assert r["equity"] == [{"date": "2026-11-04", "net": -290.0, "shadow_0050": -285.15}]
     assert r["trades"][0]["slip_vs_plan"] == -100.0 and r["summary"]["plan_slip"] == -100.0
+
+
+def test_split_costs_uses_trade_date_tax():
+    """對帳單只有應收付時反推稅費：稅率要看成交日（優惠到期後不能還當 0 或 0.15%）。"""
+    from ledger.importer import split_costs
+    # 2026-12-11 賣 00679B 1 張 @30：免稅，差額 25 全是手續費
+    assert split_costs("sell", 30.0, 1000, 30000 - 25, False, "bond", on="2026-12-11") == (25.0, 0.0)
+    # 同一筆若在現行法下 2027 年成交：稅 30（0.1%），手續費 25
+    assert split_costs("sell", 30.0, 1000, 30000 - 55, False, "bond", on="2027-01-04") == (25.0, 30.0)
+    # 當沖減半到期後：0.3%
+    assert split_costs("sell", 50.0, 1000, 50000 - 42 - 150, True, False, on="2028-01-03") == (42.0, 150.0)
+    assert split_costs("sell", 50.0, 1000, 50000 - 42 - 75, True, False, on="2027-12-31") == (42.0, 75.0)

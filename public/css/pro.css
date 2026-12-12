@@ -298,3 +298,10 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulati
   .rp-bt td,.rp-bt th{padding-left:3px;padding-right:3px}
   .rp-bt small{white-space:normal}
 }
+
+/* v15.7.2 手機：補上前幾輪被後載 CSS 蓋掉的 12px 字級與 40px 點擊區 */
+@media(max-width:760px){
+  .nav-tab,.nav-more{font-size:12px}
+  #tmSection .tm-form label,.position-stat .k,.plan-stat .k,.scan-kpi .k,.macro-label{font-size:12px}
+  #twPortfolioSelect,.td-news summary,.rp-news summary{min-height:40px}
+}

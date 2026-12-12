@@ -7,7 +7,7 @@ function safeBind(id, evt, fn) {
   try { var el=document.getElementById(id); if(el) el.addEventListener(evt,fn); } catch(e){}
 }
 
-var FRONTEND_VERSION="15.7.1";
+var FRONTEND_VERSION="15.8.0";
 // 美股功能先收起來（程式碼保留）。要恢復請改成 true。
 var ENABLE_US=false;
 
@@ -24,6 +24,7 @@ function initFeeSetting(){
     if(typeof CURRENT_ID!=="undefined"&&CURRENT_ID&&typeof loadTradePlanV2==="function")loadTradePlanV2(CURRENT_ID);};}
 }
 var RELEASE_NOTES=[
+  "V15.8：每週體檢第 5 輪。個股分析的融資融券資料終於讀得到（證交所改了格式，以前一直是空的，欄位也對錯了；籌碼分數會因此最多變動 ±5）；休市日不再寫進開盤預估紀錄；首頁與當沖卡改讀輕量報告檔，第一次打開少約 11 KB、之後隨天數增加省更多；市場情緒掃描約 31 秒 → 約 11 秒；當沖卡在盤前結論「不做」時改寫成「模擬規則」，不再一邊說不要掛單一邊教掛單；週末首頁標示「休市 · 下個交易日預估」；系統狀態全中文；手機字級與點擊範圍補齊；回測與對帳單匯入依成交日計稅。",
   "V15.7.1：個股分析的「三大法人合計」也改成正確張數。",
   "V15.7：每週體檢第 4 輪。⚡ 當沖分頁最上方直接顯示每天的 5 檔（進場價、停損），不用再切到報告；除息日的 0050 開盤跳空與漲跌改用平盤價（昨收扣股利），不再把配息算成下跌；台股休市日（例如 12/25）不再產生候選與報告；Yahoo 前一天收盤晚到時不再拿兩天前的收盤比；收盤重算抓不齊時不會蓋掉完整結果；回測依成交日期計稅；個股分析的英文理由改成中文、外資投信改用正確的張數（原本多了 1000 倍）；個股分析第二次打開同一檔幾乎即時（證交所資料改成每天只抓一次）；手機字級、點擊範圍與按鈕對比度補強。",
   "V15.6：每週體檢第 3 輪。排程延後到隔天才跑時，會自動補上前一天的收盤總結與當沖 5 檔對答案（11/23、11/25 已補回）；修正候選誤用前一天收盤資料的問題（11/24、11/26 的 B 版改用真正的昨收重算，B 版累計從 5 筆 −1,031 元更正為 5 筆 −3,676 元）；Yahoo 收盤價晚到時先等或用最新成交價補。研究室的跌深買、200 日線、趨勢規則改成隔天開盤才進出，不再偷看當天收盤；去掉停牌與假日的假 K 棒。證交稅依成交日期計算（債券 ETF 2027 起恢復課稅、當沖減半到 2027 年底）。交易計畫的歷史回測改用含股利的還原價。圖表元件改成需要時才下載，首頁更快。",
@@ -1278,7 +1279,7 @@ async function checkLineStatus() {
     var dot=$I("lineDot"),txt=$I("lineStatusTxt");
     if(d.line_configured&&d.line_enabled){if(dot)dot.style.cssText="background:var(--down);box-shadow:0 0 8px var(--down)";if(txt){txt.textContent="LINE 通知已啟用";txt.style.color="var(--down)";}}
     else{if(dot)dot.style.cssText="background:var(--muted);box-shadow:none";if(txt){txt.textContent=d.line_configured?"LINE 已設定但未啟用":"LINE 尚未設定";txt.style.color="var(--muted)";}}
-  } catch(e) {}
+  } catch(e) {var t2=$I("lineStatusTxt");if(t2){t2.textContent="LINE 狀態查不到（後端可能正在喚醒，約 1 分鐘後重新整理）";t2.style.color="var(--muted)";}}
 }
 async function testLine() {
   var r2=$I("lineResult");if(r2){r2.textContent="發送中…";r2.style.color="var(--muted)";}
@@ -1979,6 +1980,7 @@ async function copyReport(){var txt=generateReportText(false);try{await navigato
 // ── System Health / Version Check ─────────────────────────────────
 function safeVal(v, fallback){ if(v===undefined||v===null||Number.isNaN(v)) return fallback||"—"; return v; }
 function setHealth(id, text, cls){var el=$I(id);if(!el)return;el.textContent=text;el.className=cls||"";}
+function statusZh(st){var k=String(st||"").toLowerCase();return {ok:"正常",partial:"部分異常",degraded:"部分異常",error:"異常",fail:"異常",failed:"異常",down:"連不上"}[k]||(st?"異常":"—");}
 function statusCls(st){st=String(st||"").toLowerCase();return st==="ok"?"health-ok":(st==="partial"||st==="degraded"?"health-warn":"health-bad");}
 async function loadSystemHealth(){
   setTxt("sysHealthShort","檢查中…");
@@ -1991,15 +1993,15 @@ async function loadSystemHealth(){
     var bv=d.version||((d.backend||{}).version)||"—";
     setHealth("hBackend","V"+bv,bv===FRONTEND_VERSION?"health-ok":"health-warn");
     var tw=((d.data_health||{}).tw||{}).checks||{};
-    setHealth("hYahoo",((tw.macro||{}).status||"—"),statusCls((tw.macro||{}).status));
-    setHealth("hTwse",((tw.twse_mis||{}).status||"—"),statusCls((tw.twse_mis||{}).status));
+    setHealth("hYahoo",statusZh((tw.macro||{}).status),statusCls((tw.macro||{}).status));
+    setHealth("hTwse",statusZh((tw.twse_mis||{}).status),statusCls((tw.twse_mis||{}).status));
     var st=d.storage||{};setHealth("hBackup",st.enabled?(st.last_error?"錯誤":"已啟用"):"未設定",st.enabled&&!st.last_error?"health-ok":"health-warn");
     var vw=$I("versionWarn");
     if(vw){
       if(bv!==FRONTEND_VERSION){vw.style.display="block";vw.textContent="前後端版本不一致：Frontend V"+FRONTEND_VERSION+"，Backend V"+bv+"。請確認 Render 是否已部署最新版本，或按 Ctrl+F5。";}
       else{vw.style.display="none";vw.textContent="";}
     }
-    var twh=((d.data_health||{}).tw||{}).overall;setTxt("sysHealthShort","後端 V"+bv+" · 台股資料"+(twh==="ok"?"正常":(twh?"："+twh:"—")));setHdrDot(twh==="ok"?"ok":"warn");
+    var twh=((d.data_health||{}).tw||{}).overall;setTxt("sysHealthShort","後端 V"+bv+" · 台股資料"+(twh==="ok"?"正常":(twh?"："+statusZh(twh):"—")));setHdrDot(twh==="ok"?"ok":"warn");
   }catch(e){
     console.warn("system health failed",e);
     setTxt("sysHealthShort","後端連不上（可能正在喚醒，約 1 分鐘）");setHdrDot("off");

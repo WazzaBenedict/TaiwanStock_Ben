@@ -75,3 +75,10 @@ def test_trust_rule_buys_next_open_and_holds_11_days():
     assert t["d_in"] == pb["1111"][6]["d"] and t["buy"] == 16.0 and t["d_out"] == pb["1111"][16]["d"] and t["sell"] == 26.5
     card = R.evaluate(R.POOL_RULES[0], [], pb["2222"], pb["2222"][-1]["d"], trades=tr)
     assert card["oos"]["n"] == 1 and card["label"] == "研究中"
+
+
+def test_gooaye_down_days_use_adjusted_close():
+    """股癌回測「連 N 跌」要用還原價（C），否則除息日被算成下跌日。"""
+    import pathlib, re
+    src = (pathlib.Path(__file__).resolve().parents[1] / "research" / "gooaye" / "bt.py").read_text(encoding="utf-8")
+    assert re.search(r"down=\(C<C\.shift\(1\)\)", src) and not re.search(r"down=\(R<R\.shift\(1\)\)", src)

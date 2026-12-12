@@ -96,16 +96,19 @@ def _header(rows) -> tuple[int, dict] | None:
     return None
 
 
-def split_costs(side: str, price: float, shares: int, amount: float, daytrade_tax: bool, etf=False) -> tuple[float, float] | None:
+def split_costs(side: str, price: float, shares: int, amount: float, daytrade_tax: bool, etf=False,
+                on: str | None = None) -> tuple[float, float] | None:
     """從「應收付」反推手續費與交易稅。買進：付出金額減成交金額就是手續費。
-    賣出：差額是手續費加交易稅，交易稅照稅率算（無條件捨去），剩下的是手續費。對不上就回傳 None。"""
+    賣出：差額是手續費加交易稅，交易稅照稅率算（無條件捨去），剩下的是手續費。對不上就回傳 None。
+    on：成交日；稅率看當天的規定（債券 ETF 免稅、當沖減半都有到期日）。"""
     notional = price * shares
     diff = abs(amount) - notional if side == "buy" else notional - abs(amount)
     if diff < 0 or diff > notional * 0.006:
         return None
     if side == "buy":
         return float(round(diff)), 0.0
-    rate = 0.0 if etf == "bond" else 0.001 if etf else (0.0015 if daytrade_tax else 0.003)
+    from twcosts import BrokerFees
+    rate = BrokerFees().tax_rate(etf, daytrade_tax, on=on)
     tax = float(int(notional * rate + 1e-6))
     if diff < tax:
         return None
@@ -154,7 +157,7 @@ def parse(text: str, default_date: str | None = None, name_to_code=None) -> dict
         amount = _num(cell(r, "amount"))
         if fee is None and amount:
             from twcosts import is_etf
-            sc = split_costs(side, price, int(shares), amount, "沖" in raw_side, is_etf(code))
+            sc = split_costs(side, price, int(shares), amount, "沖" in raw_side, is_etf(code), on=d)
             if sc:
                 fee, tax = sc
         fills.append({"id": fid, "date": d, "time": t, "code": code, "side": side, "price": price, "shares": int(shares),

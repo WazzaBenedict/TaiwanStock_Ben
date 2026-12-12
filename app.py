@@ -14,7 +14,7 @@ import cloudstore
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-APP_VERSION = "15.7.1"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
+APP_VERSION = "15.8.0"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
 
 app = FastAPI(title="台股作戰室 API", version=APP_VERSION)
 _raw = os.getenv("ALLOWED_ORIGINS",
@@ -487,13 +487,18 @@ async def _fft(sid, cl):
     df=pd.concat(frames,ignore_index=True).drop_duplicates("日期").sort_values("日期").reset_index(drop=True)
     return df if not df.empty else None
 
+# 日線 3 分鐘內重用：自選股每 30 秒刷新、市場情緒與選股會反覆抓同一檔。回傳複本，呼叫端會就地加指標欄。
+_tw_hist_cache: dict[tuple[str, int], tuple[pd.DataFrame, str, float]] = {}; TW_HIST_TTL = 180
+
 async def fetch_tw_history(sid: str, lookback_days=400) -> tuple[pd.DataFrame, str]:
+    key=(sid,int(lookback_days)); hit=_tw_hist_cache.get(key)
+    if hit and time.time()-hit[2]<TW_HIST_TTL: return hit[0].copy(),hit[1]
     try:
         async with httpx.AsyncClient() as cl:
             df=await _ffy(sid,lookback_days,cl)
-            if df is not None and not df.empty: return df,"Yahoo Finance"
+            if df is not None and not df.empty: _tw_hist_cache[key]=(df,"Yahoo Finance",time.time()); return df.copy(),"Yahoo Finance"
             df=await _fft(sid,cl)
-            if df is not None and not df.empty: return df,"TWSE Official"
+            if df is not None and not df.empty: _tw_hist_cache[key]=(df,"TWSE Official",time.time()); return df.copy(),"TWSE Official"
     except: pass
     return pd.DataFrame(),"none"
 
@@ -916,6 +921,16 @@ _twse_day_cache: dict[str, tuple[dict|None, float]] = {}
 _twse_day_locks: dict[str, asyncio.Lock] = {}
 TWSE_DAY_TTL_HIT=6*3600; TWSE_DAY_TTL_MISS=900
 
+def _day_index(j:dict) -> dict|None:
+    """TWSE rwd JSON → {代號: row}。T86 把列放在 data；MI_MARGN 改成 tables[]（第 0 張是信用交易統計，個股在「代號」那張）。"""
+    rows=j.get("data")
+    if not rows:
+        for t in j.get("tables") or []:
+            f=t.get("fields") or []
+            if f and str(f[0]).strip() in ("代號","證券代號","股票代號") and t.get("data"):
+                rows=t["data"]; break
+    return {str(x[0]).strip():x for x in rows if x} if rows else None
+
 async def _twse_day_table(url:str) -> dict|None:
     """回傳 {股票代號: row}；那天沒資料回 None。同一個 url 同時只下載一次。"""
     def _fresh(h): return h and time.time()-h[1] < (TWSE_DAY_TTL_HIT if h[0] else TWSE_DAY_TTL_MISS)
@@ -927,8 +942,7 @@ async def _twse_day_table(url:str) -> dict|None:
         async with httpx.AsyncClient(timeout=HTTP_TIMEOUT,follow_redirects=True) as cl:
             r=await cl.get(url)
         if r.status_code!=200: raise RuntimeError(f"HTTP {r.status_code}")
-        rows=r.json().get("data",[])
-        idx={str(x[0]).strip():x for x in rows if x} if rows else None
+        idx=_day_index(r.json())
         if len(_twse_day_cache)>60: _twse_day_cache.clear()
         _twse_day_cache[url]=(idx,time.time()); return idx
 
@@ -961,7 +975,9 @@ async def fetch_margin_data(sid:str)->dict:
             def _p(x):
                 try: return int(str(x).replace(",",""))
                 except: return 0
-            return{"date":dt,"margin_balance":_p(row[3]),"margin_change":_p(row[4]),"short_balance":_p(row[8]),"short_change":_p(row[9]),"data_available":True}
+            # 欄位：代號,名稱,融資買進,賣出,現金償還,前日餘額,今日餘額,限額,融券買進,賣出,現券償還,前日餘額,今日餘額,限額,資券互抵,註記（單位：張）
+            mb,ms=_p(row[6]),_p(row[12])
+            return{"date":dt,"margin_balance":mb,"margin_change":mb-_p(row[5]),"short_balance":ms,"short_change":ms-_p(row[11]),"data_available":True}
         except: continue
     return{"date":None,"margin_balance":None,"margin_change":None,"short_balance":None,"short_change":None,"data_available":False}
 
@@ -1703,13 +1719,16 @@ async def _scan_market_sentiment() -> dict:
     pool=TW_SCAN_POOL[:30]; buy=watch=avoid=0
     try: macro=await asyncio.wait_for(fetch_macro_context(),timeout=6)
     except: macro={}
-    for sid in pool:
-        try:
-            r=await _analyze_stock_lite(sid,macro); s=r.get("ai_signal",{}).get("signal","WATCH")
-            if s=="BUY": buy+=1
-            elif s=="AVOID": avoid+=1
-            else: watch+=1
-        except: pass
+    sem=asyncio.Semaphore(4)   # 30 檔一檔一檔抓要 30 秒；同時 4 檔，避免 TWSE MIS 擋 IP
+    async def one(sid):
+        async with sem:
+            try: return (await _analyze_stock_lite(sid,macro)).get("ai_signal",{}).get("signal","WATCH")
+            except: return None
+    for s in await asyncio.gather(*(one(sid) for sid in pool)):
+        if s is None: continue
+        if s=="BUY": buy+=1
+        elif s=="AVOID": avoid+=1
+        else: watch+=1
     tot=buy+watch+avoid or 1
     sent="強勢🔥" if buy>watch and buy>avoid else("空頭❄️" if avoid>(buy+watch)*0.5 else "中性⚠️")
     result={"buy_count":buy,"watch_count":watch,"avoid_count":avoid,"total":tot,
