@@ -60,6 +60,8 @@ jobs:
           curl -fsS -m 30 https://taiwanstock-ben.web.app/data/reports.json -o public/data/reports.json || rm -f public/data/reports.json
           # 檔案不存在時網站會回首頁 HTML（200），要確認真的是 JSON 才保留
           python -c 'import json,sys; json.load(open(sys.argv[1]))' public/data/reports.json 2>/dev/null || rm -f public/data/reports.json
+          curl -fsS -m 30 https://taiwanstock-ben.web.app/data/reports-home.json -o public/data/reports-home.json || rm -f public/data/reports-home.json
+          python -c 'import json,sys; json.load(open(sys.argv[1]))' public/data/reports-home.json 2>/dev/null || rm -f public/data/reports-home.json
       - name: Build research scorecard
         id: research
         continue-on-error: true

@@ -107,8 +107,9 @@ def score(pick: dict, bar: dict, fees: BrokerFees | None = None) -> dict:
     stop = o * STOP
     hit = low <= stop
     exit_p = floor_tick(stop) if hit else c
-    net0 = fees.round_trip(o, exit_p, 1000, daytrade=True)["net_pnl"]
-    net1 = fees.round_trip(o + tick(o), exit_p - tick(exit_p), 1000, daytrade=True)["net_pnl"]
+    on = bar.get("d")   # 稅率看成交日的規定
+    net0 = fees.round_trip(o, exit_p, 1000, daytrade=True, on=on)["net_pnl"]
+    net1 = fees.round_trip(o + tick(o), exit_p - tick(exit_p), 1000, daytrade=True, on=on)["net_pnl"]
     # 開盤跳空讓 1 張超過單筆上限 NT$50,000 時，照規則不買
     over_cap = o * 1000 > MAX_NOTIONAL
     taken = round(o, 2) <= round(pick["buy_b_max"], 2) and not over_cap
@@ -131,7 +132,8 @@ def _net_pct(buy: float, sell: float, fees: BrokerFees, on: str | None = None) -
     return fees.round_trip(buy, sell, 1000, daytrade=True, on=on)["net_pnl"] / (buy * 1000) * 100
 
 
-def bt_trade(o: float, h: float, low: float, c: float, target: float | None, fees: BrokerFees, slip: int = 0) -> float:
+def bt_trade(o: float, h: float, low: float, c: float, target: float | None, fees: BrokerFees, slip: int = 0,
+             on: str | None = None) -> float:
     """一天的當沖結果（%，扣元大成本）。開盤買；跌破開盤×0.97 停損；有 target 時漲到就賣，
     同一天停損與目標都碰到時保守算先停損（日線看不出先後）；都沒碰到就收盤賣。"""
     buy = o + slip * tick(o)
@@ -142,7 +144,7 @@ def bt_trade(o: float, h: float, low: float, c: float, target: float | None, fee
         ex = target
     else:
         ex = c
-    return _net_pct(buy, ex - slip * tick(ex), fees)
+    return _net_pct(buy, ex - slip * tick(ex), fees, on)
 
 
 def backtest(bars: list[dict], start: str = BT_START, fees: BrokerFees | None = None) -> dict:
@@ -164,13 +166,13 @@ def backtest(bars: list[dict], start: str = BT_START, fees: BrokerFees | None = 
             continue
         lim = floor_tick(pb["c"] * B_GAP)          # 和報告上顯示的進場價、參考目標同一個算法
         tgt = ceil_tick(lim * (1 + atr))
-        a0 = bt_trade(o, h, low, c, None, fees)
-        at = bt_trade(o, h, low, c, tgt, fees)
+        a0 = bt_trade(o, h, low, c, None, fees, on=b["d"])
+        at = bt_trade(o, h, low, c, tgt, fees, on=b["d"])
         rows["A_close"].append((b["d"], a0))
         rows["A_target"].append((b["d"], at))
         if o <= lim:
             rows["B_close"].append((b["d"], a0))
-            rows["B_close_t1"].append((b["d"], bt_trade(o, h, low, c, None, fees, slip=1)))
+            rows["B_close_t1"].append((b["d"], bt_trade(o, h, low, c, None, fees, slip=1, on=b["d"])))
             rows["B_target"].append((b["d"], at))
 
     def stat(xs):

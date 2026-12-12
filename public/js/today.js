@@ -13,7 +13,8 @@ var TODAY=null;
   function render(d){
     var box=$("todayCard");if(!box)return;
     var g=d.gap_estimate||{},r=d.risk||{},ov=d.overnight||{},age=ageText(d.generated_at),hl=d.hit_log||{};
-    var h='<div class="td-head"><span class="td-kicker">今日</span><span class="td-age'+(age.stale?" stale":"")+'">'+e(age.text)+(age.stale?"（資料較舊）":"")+'</span></div>';
+    var off=false;try{off=/Sat|Sun/.test(new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Taipei",weekday:"short"}).format(new Date()));}catch(x){}  // 週末：卡片內容是下個交易日的預估
+    var h='<div class="td-head"><span class="td-kicker">'+(off?"休市 · 下個交易日預估":"今日")+'</span><span class="td-age'+(age.stale?" stale":"")+'">'+e(age.text)+(age.stale?"（資料較舊）":"")+'</span></div>';
     h+='<div class="td-grid">';
     h+='<div class="td-box"><div class="td-label">0050 開盤預估</div><div class="td-big">'+(g.ok?pc(g.pct):"—")+'</div><div class="td-sub">'+e(g.note||"")+'</div><div class="td-sub">只預估開盤，不預測收盤</div></div>';
     h+='<div class="td-box td-risk td-'+e(r.color||"unknown")+'"><div class="td-label">大盤風險燈</div><div class="td-big"><span class="td-dot"></span>'+e(r.label||"—")+'</div><div class="td-sub">'+e(r.text||"")+'</div>'+(r.ok?'<div class="td-sub">距 200 日線 '+pc(r.dist_ma200_pct,1)+' · 20 日波動 '+e(r.vol20_pct)+'% · '+e(r.note)+'</div>':"")+'</div>';
@@ -55,6 +56,7 @@ var TODAY=null;
     }).then(function(d){
       if(!d||!d.generated_at)throw new Error("格式錯誤");
       TODAY=d;window.TODAY=d;render(d);if(typeof window.renderGooaye==="function")window.renderGooaye(d);
+      if(typeof window.REPORTS_REDRAW==="function")window.REPORTS_REDRAW();
     }).catch(function(err){fail("今日快照載入失敗，請稍後重新整理。排程會在交易日盤前、收盤後與晚上更新。");});
   };
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",window.loadToday);else window.loadToday();

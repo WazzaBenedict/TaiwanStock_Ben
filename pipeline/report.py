@@ -174,6 +174,16 @@ def score_day(entry: dict, day: str) -> list[dict]:
 
 
 LIVE = "https://taiwanstock-ben.web.app/data/reports.json"
+HOME_KEYS = ("schema", "updated_at", "next_picks", "picks_totals", "picks_days", "picks_rule")
+
+
+def home_view(arch: dict) -> dict:
+    """首頁與當沖卡只用最新一天 + next_picks：另存精簡版，完整歷史（含 results_all）只在打開「報告」時才下載。
+    load() 的線上備援仍讀完整的 reports.json，所以 results_all 只能留在完整檔。"""
+    out = {k: arch[k] for k in HOME_KEYS if k in arch}
+    out["days"] = (arch.get("days") or [])[:1]
+    out["home"] = True
+    return out
 
 
 def load() -> dict:
@@ -255,6 +265,8 @@ def main(argv: list[str]) -> int:
     print("reports stored:", cloudstore.push(STORE), "days:", len(arch.get("days", [])))
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")
+    out.with_name("reports-home.json").write_text(
+        json.dumps(home_view(arch), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return 0
 
 
