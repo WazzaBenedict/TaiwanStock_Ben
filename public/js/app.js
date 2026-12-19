@@ -7,7 +7,7 @@ function safeBind(id, evt, fn) {
   try { var el=document.getElementById(id); if(el) el.addEventListener(evt,fn); } catch(e){}
 }
 
-var FRONTEND_VERSION="15.8.0";
+var FRONTEND_VERSION="15.9.0";
 // 美股功能先收起來（程式碼保留）。要恢復請改成 true。
 var ENABLE_US=false;
 
@@ -24,6 +24,7 @@ function initFeeSetting(){
     if(typeof CURRENT_ID!=="undefined"&&CURRENT_ID&&typeof loadTradePlanV2==="function")loadTradePlanV2(CURRENT_ID);};}
 }
 var RELEASE_NOTES=[
+  "V15.9：每週體檢第 6 輪。12/25 等平日休市日，首頁不再顯示「盤中／今日」，改標「休市 · 預估 下個交易日」；Yahoo 在休市日補的假 K 棒不再被當成交易日（以前會讓首頁出現 0.00% 的今日結果）；元旦休市寫進備援清單；自選股報價改成一次批次抓，10 檔從約 3–12 秒降到約 1–4 秒，對證交所的請求也少很多；上櫃股票（例如 6488、8069）終於有即時價與正確名稱；首頁當沖卡改成精簡版（完整表格在報告頁），手機首頁短了約 1,000px；開盤預估命中率多一句白話說明；電腦版風控輸入框加大、上限設定可看出能展開；稅法來源改引全國法規資料庫。",
   "V15.8：每週體檢第 5 輪。個股分析的融資融券資料終於讀得到（證交所改了格式，以前一直是空的，欄位也對錯了；籌碼分數會因此最多變動 ±5）；休市日不再寫進開盤預估紀錄；首頁與當沖卡改讀輕量報告檔，第一次打開少約 11 KB、之後隨天數增加省更多；市場情緒掃描約 31 秒 → 約 11 秒；當沖卡在盤前結論「不做」時改寫成「模擬規則」，不再一邊說不要掛單一邊教掛單；週末首頁標示「休市 · 下個交易日預估」；系統狀態全中文；手機字級與點擊範圍補齊；回測與對帳單匯入依成交日計稅。",
   "V15.7.1：個股分析的「三大法人合計」也改成正確張數。",
   "V15.7：每週體檢第 4 輪。⚡ 當沖分頁最上方直接顯示每天的 5 檔（進場價、停損），不用再切到報告；除息日的 0050 開盤跳空與漲跌改用平盤價（昨收扣股利），不再把配息算成下跌；台股休市日（例如 12/25）不再產生候選與報告；Yahoo 前一天收盤晚到時不再拿兩天前的收盤比；收盤重算抓不齊時不會蓋掉完整結果；回測依成交日期計稅；個股分析的英文理由改成中文、外資投信改用正確的張數（原本多了 1000 倍）；個股分析第二次打開同一檔幾乎即時（證交所資料改成每天只抓一次）；手機字級、點擊範圍與按鈕對比度補強。",
@@ -61,8 +62,15 @@ function twNow(){
   var h=parseInt(parts.hour,10)%24,m=parseInt(parts.minute,10);
   return {wd:parts.weekday,mins:h*60+m,label:(h<10?"0":"")+h+":"+(m<10?"0":"")+m};
 }
+function twToday(){try{return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Taipei"}).format(new Date());}catch(e){return new Date(Date.now()+8*36e5).toISOString().slice(0,10);}}
+// 今天是不是休市：週末，或後端（有休市日表）算好的下一批當沖候選「根據上個交易日、給之後的交易日」，今天剛好夾在中間（例如 12/25）
+function twClosedToday(){
+  var t=twNow();if(t.wd==="Sat"||t.wd==="Sun")return true;
+  var n=window.NEXT_PICKS,d=twToday();
+  return !!(n&&n.signal_date&&n.for_date&&n.signal_date<d&&d<n.for_date);
+}
 function marketPhase(){
-  var t=twNow(),wk=(t.wd==="Sat"||t.wd==="Sun");
+  var t=twNow(),wk=twClosedToday();
   if(wk) return {key:"closed",label:"休市",t:t};
   if(t.mins<8*60+30) return {key:"pre",label:"盤前準備",t:t};
   if(t.mins<9*60) return {key:"open-soon",label:"即將開盤",t:t};
@@ -708,23 +716,45 @@ function toggleWatchlistExpanded(){watchlistExpanded=!watchlistExpanded;renderWL
 // 自選股報價存在手機上，下次打開先顯示上次價格（標示為舊資料），後端醒來後再更新
 function saveWLCache(){try{if(currentUser)localStorage.setItem("tw_wlcache_"+currentUser.uid,JSON.stringify(WL_CACHE));}catch(e){}}
 function restoreWLCache(){try{if(!currentUser)return;var c=JSON.parse(localStorage.getItem("tw_wlcache_"+currentUser.uid)||"{}");Object.keys(c).forEach(function(k){if(!WL_CACHE[k]&&c[k]&&c[k].price!=null){c[k].stale=true;WL_CACHE[k]=c[k];}});}catch(e){}}
+function applyWL(id,d){
+  var ai=d.ai_signal||{};
+  WL_CACHE[id]={name:d.stock_name||id,price:d.price,changePct:d.change_pct,signal:ai.signal||null,confidence:ai.confidence,scoreQuality:ai.score_quality||"none",entryPrice:ai.entry_price,targetPrice:ai.target_price,stopLoss:ai.stop_loss,entryStatus:ai.entry_status||"",entryStatusText:ai.entry_status_text||"",canEnter:ai.can_enter||false,error:false,noData:false};
+  var it=WL.find(function(x){return x.stock_id===id;});if(it&&d.stock_name&&d.stock_name!==id)it.stock_name=d.stock_name;
+}
+function wlFirst(id){return !(WL_CACHE[id]&&WL_CACHE[id].price!=null&&!WL_CACHE[id].stale);}
 async function fetchOneWL(id) {
   var item=WL.find(function(x){return x.stock_id===id;})||{};
   try {
     // 第一次抓（後端可能還在冷啟動）給較長等待時間
-    var first=!(WL_CACHE[id]&&WL_CACHE[id].price!=null&&!WL_CACHE[id].stale);
-    var r=await apiFetch(API+"/api/stock-lite/"+id,{},first?45000:20000);
+    var r=await apiFetch(API+"/api/stock-lite/"+id,{},wlFirst(id)?45000:20000);
     if(!r.ok)throw new Error("status "+r.status);
-    var d=await r.json();var ai=d.ai_signal||{};
-    WL_CACHE[id]={name:d.stock_name||id,price:d.price,changePct:d.change_pct,signal:ai.signal||null,confidence:ai.confidence,scoreQuality:ai.score_quality||"none",entryPrice:ai.entry_price,targetPrice:ai.target_price,stopLoss:ai.stop_loss,entryStatus:ai.entry_status||"",entryStatusText:ai.entry_status_text||"",canEnter:ai.can_enter||false,error:false,noData:false};
-    saveWLCache();
-    var it=WL.find(function(x){return x.stock_id===id;});if(it&&d.stock_name&&d.stock_name!==id)it.stock_name=d.stock_name;
+    applyWL(id,await r.json());saveWLCache();
   } catch(e) {if(!WL_CACHE[id])WL_CACHE[id]={name:item.stock_name||id,error:false,noData:true};}
+}
+// 一次抓最多 15 檔（後端只打一次 TWSE）；後端還沒部署這支（404）就整段改回一檔一檔抓
+var WL_BATCH=true, WL_BATCH_MAX=15;
+async function fetchWLBatch(ids){
+  var r=await apiFetch(API+"/api/stock-lite-batch?ids="+encodeURIComponent(ids.join(",")),{},ids.some(wlFirst)?60000:25000);
+  if(r.status===404)WL_BATCH=false;
+  if(!r.ok)throw new Error("status "+r.status);
+  var d=await r.json();
+  (d.items||[]).forEach(function(x){if(x&&x.stock_id)applyWL(x.stock_id,x);});
+  ids.forEach(function(id){if(!WL_CACHE[id]){var it=WL.find(function(x){return x.stock_id===id;})||{};WL_CACHE[id]={name:it.stock_name||id,error:false,noData:true};}});
+  saveWLCache();
+}
+async function refreshWLPairs(ids){
+  for(var i=0;i<ids.length;i+=2){await Promise.allSettled(ids.slice(i,i+2).map(function(id){return fetchOneWL(id).catch(function(){});}));renderWL();if(i+2<ids.length)await sleep(500);}
 }
 async function refreshWL() {
   if(!currentUser||isRefreshWL) return;
   isRefreshWL=true; var ids=getWLIds(); if(!ids.length){isRefreshWL=false;return;}
-  try{for(var i=0;i<ids.length;i+=2){await Promise.allSettled(ids.slice(i,i+2).map(function(id){return fetchOneWL(id).catch(function(){});}));renderWL();if(i+2<ids.length)await sleep(500);}}
+  try{
+    for(var i=0;i<ids.length;i+=WL_BATCH_MAX){
+      var chunk=ids.slice(i,i+WL_BATCH_MAX);
+      if(WL_BATCH){try{await fetchWLBatch(chunk);renderWL();continue;}catch(e){if(e.name==="TimeoutError"){renderWL();continue;}}}  // 逾時＝後端還在睡，不再一檔一檔重抓一次
+      await refreshWLPairs(chunk);
+    }
+  }
   finally{isRefreshWL=false;}
 }
 function startWLTimer(){

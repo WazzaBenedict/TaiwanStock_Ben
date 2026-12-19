@@ -21,7 +21,8 @@ TPE = timezone(timedelta(hours=8))
 STORE = Path(__file__).resolve().parent / "reports.json"
 MAX_DAYS = 60
 # TWSE 平日休市日。openapi 只列下一年度，當年度剩下的寫死（2025-12-25 起行憲紀念日恢復放假）。
-HOLIDAYS: set[str] = {"2026-12-25"}
+# 下一年度的元旦也寫死：openapi 在跨年那幾天抓不到時，12/31 收盤後才不會把 1/1 當成下個交易日。
+HOLIDAYS: set[str] = {"2026-12-25", "2027-01-01"}
 
 
 def load_holidays() -> None:

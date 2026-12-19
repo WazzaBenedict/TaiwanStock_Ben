@@ -292,7 +292,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulati
 /* v15.7.0 手機：補齊 12px 字級下限、點擊區至少 40px、回測表不再多出 7px 橫捲 */
 @media(max-width:760px){
   .rp-table th small,.rp-kpi small,.td-age,.gy-foot,.hq-disclaimer,.lg-form label,.tm-form label,.plan-stat .k,.empty .mini,.bt-lbl,.lb-kind,.lb-hint,.lb-grade,.lb-age,.learn-log{font-size:12px}
-  #p-timemachine [style*="font-size:10px"],#p-timemachine [style*="font-size:11px"],#p-plans [style*="font-size:11px"],#p-learn [style*="font-size:11px"],#p-ledger [style*="font-size:11px"]{font-size:12px!important}
+  #p-timemachine [style*="font-size:10px"],#p-timemachine [style*="font-size:11px"],#p-plans [style*="font-size:11px"],#p-positions [style*="font-size:11px"],#p-trade [style*="font-size:11px"],#p-market [style*="font-size:11px"],#p-learn [style*="font-size:11px"],#p-ledger [style*="font-size:11px"]{font-size:12px!important}
   .tm-form input,.tm-form select,.lg-form input,.lg-form select,#twPortfolioSel{min-height:40px}
   .td-news a,.rp-news li{display:block;min-height:40px;padding:8px 0}
   .rp-bt td,.rp-bt th{padding-left:3px;padding-right:3px}
@@ -305,3 +305,13 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulati
   #tmSection .tm-form label,.position-stat .k,.plan-stat .k,.scan-kpi .k,.macro-label{font-size:12px}
   #twPortfolioSelect,.td-news summary,.rp-news summary{min-height:40px}
 }
+/* v15.8.1 第 6 輪：桌機風控輸入框不再只有 18px 高；手機剩下的 36px 輸入框補到 40px */
+@media(min-width:761px){#dtRiskSection input{min-height:32px;padding:4px 8px}}
+@media(max-width:760px){
+  .fee-set input,#btId,#btDays,#btScore,#learnMarket{min-height:40px}
+  #lgFile{min-height:40px;padding:8px 0}
+  #p-ledger details>summary,#p-learn details>summary{min-height:40px}
+}
+/* 「我的上限設定」display:flex 會吃掉展開箭頭，補上文字提示（同研究室 lb-fold 的寫法） */
+#dtRiskSection details>summary::after{content:"展開 ▾";margin-left:8px;font-size:12px;color:var(--muted)}
+#dtRiskSection details[open]>summary::after{content:"收合 ▴"}

@@ -257,7 +257,8 @@ def daily(cl: httpx.Client, code: str, mkt: str, rng: str = "2y", pending: list 
     res = r.json()["chart"]["result"][0]
     q = res["indicators"]["quote"][0]
     off = res["meta"].get("gmtoffset", 0)
-    divs = {time.strftime("%Y-%m-%d", time.gmtime(int(v["date"]) + off)): float(v["amount"])
+    # Yahoo 股利是 float32（7 → 7.000001），四捨五入免得平盤價變 2112.999999
+    divs = {time.strftime("%Y-%m-%d", time.gmtime(int(v["date"]) + off)): round(float(v["amount"]), 4)
             for v in ((res.get("events") or {}).get("dividends") or {}).values()}
     out, gap = [], False
     for i, ts in enumerate(res.get("timestamp") or []):
