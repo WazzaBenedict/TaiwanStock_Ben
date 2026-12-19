@@ -14,7 +14,7 @@ import cloudstore
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-APP_VERSION = "15.8.0"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
+APP_VERSION = "15.9.0"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
 
 app = FastAPI(title="台股作戰室 API", version=APP_VERSION)
 _raw = os.getenv("ALLOWED_ORIGINS",
@@ -403,28 +403,57 @@ def determine_strategy_type(row: pd.Series, cp: float, vol_ratio: float,
 # ══════════════════════════════════════════════════════════════════════════════
 # TW ENGINE — 台股資料
 # ══════════════════════════════════════════════════════════════════════════════
-async def fetch_tw_quote(stock_id: str) -> dict | None:
-    ts=int(datetime.now().timestamp()*1000)
-    hdr={"User-Agent":"Mozilla/5.0","Referer":"https://mis.twse.com.tw/stock/index.jsp"}
+MIS_HDR={"User-Agent":"Mozilla/5.0","Referer":"https://mis.twse.com.tw/stock/index.jsp"}
+MIS_BATCH_MAX=15             # 一次 getStockInfo 最多帶 15 個 ex_ch，避免被 TWSE 擋
+_mis_mkt: dict[str,str]={}   # 記住每檔是上市(tse)還是上櫃(otc)，下次直接查對的市場
+
+def _mis_px(v):
+    """MIS 的 a/b 是「五檔」字串 2130.0000_2135.0000_…，取第一檔。"""
+    return _num(str(v).split("_")[0]) if v not in (None,"") else None
+
+def _parse_mis_row(q: dict, stock_id: str, mkt: str) -> dict | None:
+    """MIS 查錯市場時會回一筆 {"c":"","z":"-"} 的空殼，不是空陣列；空殼要當作查無。"""
+    if not q or str(q.get("c") or "").strip()!=stock_id: return None
+    price=_num(q.get("z")) or _mis_px(q.get("a")) or _mis_px(q.get("b")); prev=_num(q.get("y"))
+    chg=round(price-prev,2) if price and prev else None
+    cp=round(chg/prev*100,2) if chg and prev else None
+    return{"stock_id":stock_id,"stock_name":get_stock_name(stock_id,q.get("n")),
+           "market":mkt,"realtime":price is not None,"price":price,
+           "open":_num(q.get("o")),"high":_num(q.get("h")),"low":_num(q.get("l")),
+           "previous_close":prev,"change":chg,"change_pct":cp,
+           "volume":int(_num(q.get("v")) or 0),"quote_time":f"{q.get('d','')} {q.get('t','')}".strip(),
+           "source":"TWSE MIS"}
+
+async def _mis_get(cl, keys: list[tuple[str,str]]) -> dict[str,dict]:
+    """一次 getStockInfo 查多檔；keys=[(mkt,stock_id)]，回傳 {stock_id: quote}。"""
+    out={}
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT,headers=hdr,follow_redirects=True) as cl:
-            for mkt in ("tse","otc"):
-                try:
-                    r=await cl.get(TWSE_MIS_URL,params={"ex_ch":f"{mkt}_{stock_id}.tw","json":"1","delay":"0"})
-                    arr=r.json().get("msgArray") or []
-                    if not arr: continue
-                    q=arr[0]; price=_num(q.get("z")) or _num(q.get("a")) or _num(q.get("b")); prev=_num(q.get("y"))
-                    chg=round(price-prev,2) if price and prev else None
-                    cp=round(chg/prev*100,2) if chg and prev else None
-                    return{"stock_id":str(q.get("c") or stock_id),"stock_name":get_stock_name(stock_id),
-                           "market":mkt,"realtime":price is not None,"price":price,
-                           "open":_num(q.get("o")),"high":_num(q.get("h")),"low":_num(q.get("l")),
-                           "previous_close":prev,"change":chg,"change_pct":cp,
-                           "volume":int(q.get("v",0) or 0),"quote_time":f"{q.get('d','')} {q.get('t','')}".strip(),
-                           "source":"TWSE MIS"}
-                except: continue
-    except: pass
-    return None
+        r=await cl.get(TWSE_MIS_URL,params={"ex_ch":"|".join(f"{m}_{s}.tw" for m,s in keys),"json":"1","delay":"0"})
+        rows=r.json().get("msgArray") or []
+    except Exception: return out
+    for q in rows:
+        sid=str(q.get("c") or "").strip(); mkt=str(q.get("ex") or "").strip()
+        if not sid or (mkt,sid) not in keys: continue
+        rt=_parse_mis_row(q,sid,mkt)
+        if rt: out[sid]=rt; _mis_mkt[sid]=mkt
+    return out
+
+async def fetch_tw_quotes(stock_ids: list[str]) -> dict[str,dict]:
+    """批次即時報價：每 15 檔一次 MIS 呼叫；第一輪查已知市場（預設上市），查不到的再用另一個市場查一輪。"""
+    ids=list(dict.fromkeys(stock_ids)); got: dict[str,dict]={}
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT,headers=MIS_HDR,follow_redirects=True) as cl:
+            for rnd in (0,1):
+                todo=[s for s in ids if s not in got]
+                if not todo: break
+                keys=[(_mis_mkt.get(s,"tse") if rnd==0 else ("otc" if _mis_mkt.get(s,"tse")=="tse" else "tse"),s) for s in todo]
+                for i in range(0,len(keys),MIS_BATCH_MAX):   # 依序送，不並發，對 TWSE 比較客氣
+                    got.update(await _mis_get(cl,keys[i:i+MIS_BATCH_MAX]))
+    except Exception: pass
+    return got
+
+async def fetch_tw_quote(stock_id: str) -> dict | None:
+    return (await fetch_tw_quotes([stock_id])).get(stock_id)
 
 def _prdf(rows):
     raw=pd.DataFrame(rows); df=pd.DataFrame()
@@ -772,24 +801,32 @@ def retrain_ai_weights() -> dict:
 # TW MACRO
 # ══════════════════════════════════════════════════════════════════════════════
 _macro_cache: dict={}; _macro_ts: float=0.0; MACRO_TTL=180
+_macro_task: asyncio.Task|None=None
 
 async def fetch_macro_context() -> dict:
-    global _macro_cache,_macro_ts
+    """快取過期時只有一個請求真的去抓；其他同時進來的請求等同一個 task（shield：呼叫端逾時不會把它取消）。"""
+    global _macro_task
     if _macro_cache and (time.time()-_macro_ts)<MACRO_TTL: return _macro_cache
+    if _macro_task is None or _macro_task.done(): _macro_task=asyncio.create_task(_fetch_macro_context())
+    return await asyncio.shield(_macro_task)
+
+async def _fetch_macro_context() -> dict:
+    global _macro_cache,_macro_ts
     result={"usd_twd":None,"dxy":None,"nasdaq_futures":None,"sox":None,"us10y":None,"risk_note":"","macro_adj":0}
+    async def one(cl,sym,key):
+        try:
+            r=await cl.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?interval=1d&range=1d",
+                           headers={"User-Agent":"Mozilla/5.0"},follow_redirects=True)
+            if r.status_code==200:
+                res=r.json().get("chart",{}).get("result")
+                if res:
+                    closes=res[0].get("indicators",{}).get("quote",[{}])[0].get("close",[])
+                    valid=[c for c in closes if c is not None]
+                    if valid: result[key]=round(valid[-1],3 if key=="usd_twd" else(2 if key in("dxy","us10y") else 0))
+        except: pass
     try:
-        async with httpx.AsyncClient(timeout=8) as cl:
-            for sym,key in [("TWD=X","usd_twd"),("DX-Y.NYB","dxy"),("NQ=F","nasdaq_futures"),("^SOX","sox"),("^TNX","us10y")]:
-                try:
-                    r=await cl.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?interval=1d&range=1d",
-                                   headers={"User-Agent":"Mozilla/5.0"},follow_redirects=True)
-                    if r.status_code==200:
-                        res=r.json().get("chart",{}).get("result")
-                        if res:
-                            closes=res[0].get("indicators",{}).get("quote",[{}])[0].get("close",[])
-                            valid=[c for c in closes if c is not None]
-                            if valid: result[key]=round(valid[-1],3 if key=="usd_twd" else(2 if key in("dxy","us10y") else 0))
-                except: pass
+        async with httpx.AsyncClient(timeout=8) as cl:   # 5 個 Yahoo 請求同時送（原本一個等一個）
+            await asyncio.gather(*[one(cl,sym,key) for sym,key in [("TWD=X","usd_twd"),("DX-Y.NYB","dxy"),("NQ=F","nasdaq_futures"),("^SOX","sox"),("^TNX","us10y")]])
     except: pass
     notes=[]; adj=0
     usd=result["usd_twd"]; dxy=result["dxy"]; us10y=result["us10y"]
@@ -1130,7 +1167,9 @@ _tw_mobile_cache: dict[str, tuple[dict, float]] = {}
 _tw_full_cache: dict[str, tuple[dict, float]] = {}
 TW_MOBILE_TTL = 12; TW_LITE_TTL = 30; TW_FULL_TTL = 300
 
-async def _analyze_stock_lite(stock_id:str, macro:dict|None=None) -> dict:
+_NO_RT=object()
+
+async def _analyze_stock_lite(stock_id:str, macro:dict|None=None, rt=_NO_RT) -> dict:
     now=time.time()
     if stock_id in _tw_lite_cache:
         cached,ts=_tw_lite_cache[stock_id]
@@ -1138,7 +1177,7 @@ async def _analyze_stock_lite(stock_id:str, macro:dict|None=None) -> dict:
     sname=get_stock_name(stock_id); macro=macro or {}
     fai=_empty_ai("WATCH","目前無法取得即時報價")
     try:
-        rt=await fetch_tw_quote(stock_id)
+        if rt is _NO_RT: rt=await fetch_tw_quote(stock_id)
         if rt and rt.get("stock_name"): sname=rt["stock_name"]
         price=rt["price"] if rt and rt.get("price") is not None else None
         change=rt["change"] if rt else None; chgp=rt["change_pct"] if rt else None
@@ -1862,6 +1901,25 @@ async def get_stock_lite(stock_id:str):
     except: macro={}
     return await _analyze_stock_lite(stock_id,macro)
 
+
+@app.get("/api/stock-lite-batch")
+async def get_stock_lite_batch(ids:str=Query(...,max_length=200)):
+    """自選股一次刷新：每檔回傳的內容和 /api/stock-lite/{id} 一模一樣，放在 items 裡。
+    報價只打一次 MIS（最多 15 檔；上櫃股第一次會多一次），日線各檔共用 3 分鐘快取。"""
+    sids=list(dict.fromkeys(x.strip().upper() for x in ids.split(",") if x.strip()))
+    if not sids or len(sids)>MIS_BATCH_MAX: raise HTTPException(400,detail=f"一次 1~{MIS_BATCH_MAX} 檔")
+    bad=[x for x in sids if not re.match(r"^\d{4,6}[A-Z]?$",x)]
+    if bad: raise HTTPException(400,detail="股票代號格式錯誤："+",".join(bad[:5]))
+    try: macro=await asyncio.wait_for(fetch_macro_context(),timeout=5)
+    except: macro={}
+    now=time.time()
+    need=[s for s in sids if not (s in _tw_lite_cache and now-_tw_lite_cache[s][1]<TW_LITE_TTL)]
+    quotes=await fetch_tw_quotes(need) if need else {}
+    sem=asyncio.Semaphore(4)   # 日線抓 Yahoo，同時 4 檔
+    async def one(s):
+        async with sem: return await _analyze_stock_lite(s,macro,rt=quotes.get(s))
+    items=await asyncio.gather(*[one(s) for s in sids])
+    return{"items":items,"count":len(items)}
 
 @app.get("/api/stock-mobile/{stock_id}")
 async def get_stock_mobile(stock_id:str):

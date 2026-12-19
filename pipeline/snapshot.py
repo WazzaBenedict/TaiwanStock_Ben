@@ -151,7 +151,7 @@ def yahoo_daily(cl: httpx.Client, symbol: str, rng: str = "2y") -> list[dict]:
     q = res["indicators"]["quote"][0]
     off = res["meta"].get("gmtoffset", 0)
     day = lambda ts: datetime.fromtimestamp(ts + off, timezone.utc).strftime("%Y-%m-%d")
-    divs = {day(int(v["date"])): float(v["amount"]) for v in ((res.get("events") or {}).get("dividends") or {}).values()}
+    divs = {day(int(v["date"])): round(float(v["amount"]), 4) for v in ((res.get("events") or {}).get("dividends") or {}).values()}
     out, gap = [], False
     for i, ts in enumerate(res.get("timestamp") or []):
         c = q["close"][i]
@@ -160,6 +160,8 @@ def yahoo_daily(cl: httpx.Client, symbol: str, rng: str = "2y") -> list[dict]:
         if c is None:
             gap = gap or bool(q["open"][i])   # 有開盤沒收盤：這天有交易，但收盤還沒出來
             continue
+        if (q.get("volume") or [])[i:i + 1] == [0] and q["open"][i] == q["high"][i] == q["low"][i] == c:
+            continue   # 成交量 0 且開高低收都一樣 = Yahoo 在休市日／停牌日補的假 K 棒（例如 2026-10-23）；指數本來就沒量但不會一字線
         d = day(ts)
         out.append({"d": d, "o": q["open"][i], "h": q["high"][i], "l": q["low"][i], "c": c, "div": divs.get(d, 0.0),
                     **({"after_gap": True} if gap else {})})

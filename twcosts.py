@@ -39,11 +39,18 @@ SOURCES = [
     {"title": "元大證券 電子下單手續費 6 折、整股低消 20 元、零股低消 1 元（第三方整理）",
      "url": "https://cevisub.com/stock-pro/yuanta-securities-2026-fees-comparison-negotiation/"},
     {"title": "2026 證券戶推薦：20 家券商手續費比較", "url": "https://www.money101.com.tw/blog/%E6%96%B0%E6%89%8B%E9%96%8B%E6%88%B6%E9%81%B8%E5%93%AA%E5%AE%B6%E5%93%AA%E5%AE%B6%E5%88%B8%E5%95%86%E6%89%8B%E7%BA%8C%E8%B2%BB%E6%9C%80%E4%BE%BF%E5%AE%9C-%E4%B8%8B%E5%96%AE%E8%BB%9F%E9%AB%94"},
-    {"title": "現股當沖證交稅減半延長至 2027-12-31（立法院三讀）", "url": "https://www.ctee.com.tw/news/20250101700052-430104"},
+    {"title": "證券交易稅條例 第 2-2 條：現股當沖 0.15% 至 2027-12-31（全國法規資料庫，修正日期 114-01-02）",
+     "url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=G0340078&flno=2-2"},
+    {"title": "證券交易稅條例 第 2-1 條：債券 ETF 停徵證交稅至 2026-12-31，槓桿／反向型除外（全國法規資料庫）",
+     "url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=G0340078&flno=2-1"},
+    {"title": "立法院議案：證券交易稅條例第二條之一修正草案（延長至 2036-12-31、納入主動式債券 ETF；審議中）",
+     "url": "https://ppg.ly.gov.tw/ppg/bills/203110256280000/details"},
 ]
 
 
 # 稅率優惠到期日（含當天）。到期後自動回到一般稅率；若政府再延長，改這兩個日期即可。
+# 債券 ETF：延長到 2036-12-31 的修正案（立法院議案 203110256280000）截至 2026-12-19 仍在院會討論事項、
+# 未三讀未公布，所以照現行法 2027-01-01 起恢復 0.1%。公布後再改 BOND_ETF_EXEMPT_UNTIL。
 BOND_ETF_EXEMPT_FROM = "2017-01-01"   # 債券 ETF 免證交稅起始日
 DAYTRADE_HALF_FROM = "2017-04-28"      # 當沖稅減半起始日
 BOND_ETF_EXEMPT_UNTIL = "2026-12-31"
