@@ -7,7 +7,7 @@ function safeBind(id, evt, fn) {
   try { var el=document.getElementById(id); if(el) el.addEventListener(evt,fn); } catch(e){}
 }
 
-var FRONTEND_VERSION="15.9.0";
+var FRONTEND_VERSION="15.10.0";
 // 美股功能先收起來（程式碼保留）。要恢復請改成 true。
 var ENABLE_US=false;
 
@@ -24,6 +24,7 @@ function initFeeSetting(){
     if(typeof CURRENT_ID!=="undefined"&&CURRENT_ID&&typeof loadTradePlanV2==="function")loadTradePlanV2(CURRENT_ID);};}
 }
 var RELEASE_NOTES=[
+  "V15.10：每週體檢第 7 輪。主機沒回應時不再出現英文「Failed to fetch」，改成中文說明「主機可能正在喚醒，約 1 分鐘後再試」；帳本在主機沒回應時不再顯示「尚無資料」，會說明成交已存好、恢復後重新計算；交易追蹤與持倉抓不到最新價時會提醒，現價旁標出價格時間；平日收盤後首頁標「今日 · 已收盤」，不再把早上的開盤預估當成下一天的預估；20 日波動標明是年化；研究室樣本太少時不再寫「最可信」；2027 年 12/24、12/31 休市日寫進備援清單；當沖篩選第一次掃描約 48 秒 → 約 15 秒；每次排程更新快約 15 秒；平倉日期改用台北日期。",
   "V15.9：每週體檢第 6 輪。12/25 等平日休市日，首頁不再顯示「盤中／今日」，改標「休市 · 預估 下個交易日」；Yahoo 在休市日補的假 K 棒不再被當成交易日（以前會讓首頁出現 0.00% 的今日結果）；元旦休市寫進備援清單；自選股報價改成一次批次抓，10 檔從約 3–12 秒降到約 1–4 秒，對證交所的請求也少很多；上櫃股票（例如 6488、8069）終於有即時價與正確名稱；首頁當沖卡改成精簡版（完整表格在報告頁），手機首頁短了約 1,000px；開盤預估命中率多一句白話說明；電腦版風控輸入框加大、上限設定可看出能展開；稅法來源改引全國法規資料庫。",
   "V15.8：每週體檢第 5 輪。個股分析的融資融券資料終於讀得到（證交所改了格式，以前一直是空的，欄位也對錯了；籌碼分數會因此最多變動 ±5）；休市日不再寫進開盤預估紀錄；首頁與當沖卡改讀輕量報告檔，第一次打開少約 11 KB、之後隨天數增加省更多；市場情緒掃描約 31 秒 → 約 11 秒；當沖卡在盤前結論「不做」時改寫成「模擬規則」，不再一邊說不要掛單一邊教掛單；週末首頁標示「休市 · 下個交易日預估」；系統狀態全中文；手機字級與點擊範圍補齊；回測與對帳單匯入依成交日計稅。",
   "V15.7.1：個股分析的「三大法人合計」也改成正確張數。",
@@ -61,6 +62,11 @@ function twNow(){
   catch(e){var t=new Date(d.getTime()+(8*60+d.getTimezoneOffset())*60000);parts={weekday:["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][t.getDay()],hour:String(t.getHours()),minute:String(t.getMinutes())};}
   var h=parseInt(parts.hour,10)%24,m=parseInt(parts.minute,10);
   return {wd:parts.weekday,mins:h*60+m,label:(h<10?"0":"")+h+":"+(m<10?"0":"")+m};
+}
+// 收盤後快照裡的「預估」其實是今天早上已經開過的盤（夜盤要隔天清晨才有資料），改講實際結果
+function afterCloseBrief(T){
+  var a=T.actual,sg=function(v){return (v>0?"+":"")+Number(v).toFixed(2)+"%";};
+  return "今天（已收盤）："+T.conclusion.replace(/今天/g,"").replace(/；0050 預估[^；。]*/,"；0050 實際開盤 "+sg(a.gap_pct)+"、收盤 "+sg(a.close_chg_pct))+"下個交易日的開盤預估明早盤前更新。";
 }
 function twToday(){try{return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Taipei"}).format(new Date());}catch(e){return new Date(Date.now()+8*36e5).toISOString().slice(0,10);}}
 // 今天是不是休市：週末，或後端（有休市日表）算好的下一批當沖候選「根據上個交易日、給之後的交易日」，今天剛好夾在中間（例如 12/25）
@@ -126,7 +132,7 @@ function renderHQ(){
   var pe=$I("hqPhase");if(pe){pe.textContent=ph.label;pe.className="hm-phase"+(ph.key==="live"||ph.key==="open-soon"?" live":"");}
   var ce=$I("hqClock");if(ce)ce.textContent="台北 "+ph.t.label;
   var de=$I("hqDate");if(de){try{de.textContent=new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",month:"long",day:"numeric",weekday:"long"}).format(new Date());}catch(e){}}
-  var be=$I("hqBrief");if(be)be.textContent=(window.TODAY&&TODAY.conclusion)?((ph.key==="closed"?"下個交易日："+TODAY.conclusion.replace(/今天/g,""):TODAY.conclusion)):(PHASE_BRIEF[ph.key]||"");
+  var be=$I("hqBrief");if(be)be.textContent=(window.TODAY&&TODAY.conclusion)?((ph.key==="closed"?"下個交易日："+TODAY.conclusion.replace(/今天/g,""):(TODAY.actual&&TODAY.actual.date===twToday()&&(ph.key==="post"||ph.key==="night")?afterCloseBrief(TODAY):TODAY.conclusion))):(PHASE_BRIEF[ph.key]||"");
   var qk=$I("hqQuick");
   if(qk&&!qk.firstChild)qk.innerHTML=HOME_ACTIONS.map(function(m){return '<button class="hm-act" data-hq-go="'+m.page+'"><span class="hm-act-ic">'+icon(m.ic)+'</span><span class="hm-act-tx"><b>'+m.t+'</b><small>'+m.d+'</small></span>'+icon("chev")+'</button>';}).join("");
   initFeeSetting();
@@ -593,7 +599,10 @@ async function apiFetch(url,opt,timeout) {
     try{var tok=await currentUser.getIdToken();opt.headers=Object.assign({},opt.headers||{},{"Authorization":"Bearer "+tok});}catch(e){}
   }
   try{return await fetch(url,Object.assign({},opt,{signal:c.signal}));}
-  catch(e){if(e.name==="AbortError"){var err=new Error("請求逾時，Render 可能正在喚醒，請稍後再試。");err.name="TimeoutError";throw err;}throw e;}
+  catch(e){if(e.name==="AbortError"){var err=new Error("請求逾時，主機可能正在喚醒，約 1 分鐘後再試。");err.name="TimeoutError";throw err;}
+    // 瀏覽器的 "Failed to fetch"／"Load failed" 對使用者沒有意義，換成白話
+    if(e&&e.name==="TypeError"){var ne=new Error(navigator.onLine===false?"手機目前沒有網路，連上後再試。":"連不上主機（可能正在喚醒或暫時故障），約 1 分鐘後再試。");ne.name="NetworkError";throw ne;}
+    throw e;}
   finally{clearTimeout(t);}
 }
 
@@ -1785,6 +1794,13 @@ async function removeTradePlan(mkt,id){
   mkt=normalizePlanMarket(mkt); TRADE_PLANS[mkt]=(TRADE_PLANS[mkt]||[]).filter(function(p){return String(p.symbol||p.stock_id)!==String(id);});
   await saveTradePlans(mkt); renderTradePlans(); toast('已移除交易追蹤','ok');
 }
+// 現價旁邊標出價格抓到的時間；超過 1 天或從沒更新過就提醒，避免把舊價格當成現價
+function priceAgeLabel(p){
+  if(!p.price_at)return '<span class="lbl" title="加入時的價格，尚未用最新報價檢查過">現價（加入時）</span>';
+  var t=new Date(p.price_at),h=(Date.now()-t.getTime())/36e5,tw=new Date(t.getTime()+8*36e5).toISOString();
+  var txt=tw.slice(5,10).replace('-','/')+' '+tw.slice(11,16);
+  return '<span class="lbl"'+(h>24?' style="color:var(--yellow)"':'')+'>現價 '+txt+'</span>';
+}
 function getAllPlans(){return (TRADE_PLANS.tw||[]).concat(TRADE_PLANS.us||[]);}
 function planStatusLabel(st){return {WAITING_ENTRY:'等待入場',ENTERABLE_NOW:'進入入場區',ABOVE_ENTRY_ZONE:'高於入場區',NEAR_TARGET:'接近目標',NEAR_STOP:'接近停損',STOP_BROKEN:'跌破停損',TARGET_REACHED:'達到目標',INVALIDATED:'已失效',NO_PRICE:'無現價'}[st]||st||'等待入場';}
 function planStatusClass(st){if(st==='ENTERABLE_NOW'||st==='TARGET_REACHED')return 'ok'; if(st==='NEAR_TARGET'||st==='WAITING_ENTRY')return 'watch'; if(st==='NEAR_STOP'||st==='STOP_BROKEN'||st==='INVALIDATED')return 'risk'; return 'neutral';}
@@ -1795,19 +1811,20 @@ function localCheckPlan(p){
   return Object.assign({},p,{status:st,distance_to_entry_pct:distEntry==null?null:Number(distEntry.toFixed(2)),checked_at:new Date().toISOString()});
 }
 async function refreshTradePlans(showMsg){
+  var miss=0,tot=0;
   if(showMsg!==false)toast('正在重新檢查交易追蹤…','warn');
   for(var m of ['tw','us']){
     for(var i=0;i<(TRADE_PLANS[m]||[]).length;i++){
       var p=TRADE_PLANS[m][i],sym=p.symbol||p.stock_id;
       try{
         var url=API+(m==='us'?'/api/us/stock-lite/':'/api/stock-lite/')+encodeURIComponent(sym);
-        var r=await apiFetch(url,{},12000); if(r.ok){var d=await r.json();p.current_price=d.price;p.price=d.price;p.change_pct=d.change_pct;p.name=d.name||d.stock_name||p.name;}
-      }catch(e){}
-      TRADE_PLANS[m][i]=localCheckPlan(p);
+        var r=await apiFetch(url,{},12000); if(r.ok){var d=await r.json();p.current_price=d.price;p.price=d.price;p.change_pct=d.change_pct;p.name=d.name||d.stock_name||p.name;p.price_at=new Date().toISOString();}else miss++;
+      }catch(e){miss++;}
+      TRADE_PLANS[m][i]=localCheckPlan(p);tot++;
     }
     try{await saveTradePlans(m);}catch(e){}
   }
-  renderTradePlans(); if(showMsg!==false)toast('交易追蹤已更新','ok');
+  renderTradePlans(); if(showMsg!==false)toast(miss?(miss+'／'+tot+' 檔抓不到最新價，狀態是用上次的價格算的（卡片上有時間）'):'交易追蹤已更新',miss?'warn':'ok');
 }
 function renderTradePlans(){
   var all=getAllPlans().map(localCheckPlan); var filtered=all.filter(function(p){return PLAN_FILTER==='all'||p.market===PLAN_FILTER||p.status===PLAN_FILTER;});
@@ -1819,7 +1836,7 @@ function renderTradePlans(){
   if(empty)empty.style.display=filtered.length?'none':'block';
   grid.innerHTML=filtered.map(function(p){var sym=p.symbol||p.stock_id,name=p.name||sym,m=p.market||'tw',up=m==='us'?'us-up':'tw-up',down=m==='us'?'us-down':'tw-down';var ch=Number(p.change_pct||0);var clr=ch>0?up:(ch<0?down:'tw-flat');return '<div class="plan-card '+m+'" data-plan-open="'+m+':'+esc(sym)+'">'+
     '<div class="plan-top"><div><div class="plan-name">'+esc(name)+'</div><div class="plan-code">'+esc(sym)+' · '+m.toUpperCase()+'</div></div><span class="plan-status '+planStatusClass(p.status)+'">'+planStatusLabel(p.status)+'</span></div>'+
-    '<div class="plan-metrics"><span class="lbl">現價</span><span class="val '+clr+'">'+(m==='us'?fUS(p.price):f(p.price))+'</span><span class="lbl">入場區</span><span class="val">'+(p.entry_zone_low?f(p.entry_zone_low)+'~'+f(p.entry_zone_high||p.entry_zone_low):'—')+'</span><span class="lbl">目標</span><span class="val">'+(p.target_price?f(p.target_price):'—')+'</span><span class="lbl">停損</span><span class="val">'+(p.stop_loss?f(p.stop_loss):'—')+'</span><span class="lbl">RR</span><span class="val">'+(p.risk_reward_ratio?p.risk_reward_ratio+'x':'—')+'</span><span class="lbl">距離入場</span><span class="val">'+(p.distance_to_entry_pct!=null?p.distance_to_entry_pct+'%':'—')+'</span></div>'+
+    '<div class="plan-metrics">'+priceAgeLabel(p)+'<span class="val '+clr+'">'+(m==='us'?fUS(p.price):f(p.price))+'</span><span class="lbl">入場區</span><span class="val">'+(p.entry_zone_low?f(p.entry_zone_low)+'~'+f(p.entry_zone_high||p.entry_zone_low):'—')+'</span><span class="lbl">目標</span><span class="val">'+(p.target_price?f(p.target_price):'—')+'</span><span class="lbl">停損</span><span class="val">'+(p.stop_loss?f(p.stop_loss):'—')+'</span><span class="lbl">RR</span><span class="val">'+(p.risk_reward_ratio?p.risk_reward_ratio+'x':'—')+'</span><span class="lbl">距離入場</span><span class="val">'+(p.distance_to_entry_pct!=null?p.distance_to_entry_pct+'%':'—')+'</span></div>'+
     '<div class="plan-note">'+esc(p.strategy_type||p.summary||'—')+'</div><div class="plan-actions"><button class="ghost sm" data-plan-open-btn="'+m+':'+esc(sym)+'">打開</button><button class="ghost sm" data-plan-convert="'+m+':'+esc(sym)+'">轉為持倉</button><button class="ghost sm danger" data-plan-remove="'+m+':'+esc(sym)+'">移除</button></div></div>';}).join('');
 }
 function openTradePlan(mkt,id){if(mkt==='us'&&!ENABLE_US){toast('美股功能目前收起來了','warn');return;}switchMarket(mkt);if(mkt==='us')usLoadStock(id);else loadStock(id);showPage('p-trade');}
@@ -1887,6 +1904,7 @@ async function removePosition(mkt,id){
   await savePositions(mkt); renderPositions(); toast('已移除持倉','ok');
 }
 async function refreshPositions(showMsg){
+  var miss=0,tot=0;
   if(showMsg!==false)toast('正在重新檢查持倉…','warn');
   for(var m of ['tw','us']){
     for(var i=0;i<(POSITIONS[m]||[]).length;i++){
@@ -1895,13 +1913,14 @@ async function refreshPositions(showMsg){
         // 沒填的欄位不要送空字串，否則後端回 422、價格不會更新
         var qs=new URLSearchParams({market:m,symbol:sym});[['avg_price',p.avg_price],['shares',p.shares],['target',p.target_price],['stop',p.stop_loss]].forEach(function(kv){if(kv[1]!=null&&kv[1]!=='')qs.append(kv[0],kv[1]);});
         var url=API+'/api/position/check?'+qs.toString();
-        var r=await apiFetch(url,{},12000); if(r.ok){var d=await r.json();p.current_price=d.price;p.price=d.price;p.name=d.name||p.name;var ps=d.position_status||{};p.status=ps.status||p.status;p.unrealized_pnl=ps.unrealized_pnl;p.unrealized_pnl_pct=ps.unrealized_pnl_pct;p.risk_amount=ps.risk_amount;p.distance_to_target_pct=ps.distance_to_target_pct;p.distance_to_stop_pct=ps.distance_to_stop_pct;p.alerts=ps.alerts||[];p.checked_at=d.checked_at;}
-        else { POSITIONS[m][i]=localCheckPosition(p); }
-      }catch(e){POSITIONS[m][i]=localCheckPosition(p);}
+        var r=await apiFetch(url,{},12000); if(r.ok){var d=await r.json();p.current_price=d.price;p.price=d.price;p.name=d.name||p.name;var ps=d.position_status||{};p.status=ps.status||p.status;p.unrealized_pnl=ps.unrealized_pnl;p.unrealized_pnl_pct=ps.unrealized_pnl_pct;p.risk_amount=ps.risk_amount;p.distance_to_target_pct=ps.distance_to_target_pct;p.distance_to_stop_pct=ps.distance_to_stop_pct;p.alerts=ps.alerts||[];p.checked_at=d.checked_at;p.price_at=new Date().toISOString();}
+        else { miss++;POSITIONS[m][i]=localCheckPosition(p); }
+      }catch(e){miss++;POSITIONS[m][i]=localCheckPosition(p);}
+      tot++;
     }
     try{await savePositions(m);}catch(e){}
   }
-  renderPositions(); if(showMsg!==false)toast('持倉已更新','ok');
+  renderPositions(); if(showMsg!==false)toast(miss?(miss+'／'+tot+' 檔抓不到最新價，損益與停損提醒是用上次的價格算的（卡片上有時間）'):'持倉已更新',miss?'warn':'ok');
 }
 function renderPositions(){
   var all=getAllPositions().map(localCheckPosition); var filtered=all.filter(function(p){return POSITION_FILTER==='all'||p.market===POSITION_FILTER||p.status===POSITION_FILTER;});
@@ -1913,7 +1932,7 @@ function renderPositions(){
   if(empty)empty.style.display=filtered.length?'none':'block';
   grid.innerHTML=filtered.map(function(p){var sym=p.symbol||p.stock_id,name=p.name||sym,m=p.market||'tw',up=m==='us'?'us-up':'tw-up',down=m==='us'?'us-down':'tw-down';var pnl=Number(p.unrealized_pnl||0);var pnlCls=pnl>=0?up:down;var curr=m==='us'?fUS(p.price):f(p.price);var curVal=(Number(p.price||0)*Number(p.shares||0));var alerts=(p.alerts||[]).slice(0,2).join('；');return '<div class="position-card '+m+'" data-position-open="'+m+':'+esc(sym)+'">'+
     '<div class="position-top"><div><div class="position-name">'+esc(name)+'</div><div class="position-code">'+esc(sym)+' · '+m.toUpperCase()+'</div></div><span class="position-status '+positionStatusClass(p.status)+'">'+positionStatusLabel(p.status)+'</span></div>'+ 
-    '<div class="position-metrics"><span class="lbl">現價</span><span class="val">'+curr+'</span><span class="lbl">買入價</span><span class="val">'+(m==='us'?fUS(p.avg_price):f(p.avg_price))+'</span><span class="lbl">股數</span><span class="val">'+(p.shares||'—')+'</span><span class="lbl">市值</span><span class="val">'+(curVal?Number(curVal.toFixed(2)):'—')+'</span><span class="lbl">未實現損益</span><span class="val '+pnlCls+'">'+(p.unrealized_pnl!=null?p.unrealized_pnl+' ('+(p.unrealized_pnl_pct||0)+'%)':'—')+'</span><span class="lbl">最大風險</span><span class="val">'+(p.risk_amount!=null?p.risk_amount:'—')+'</span><span class="lbl">目標</span><span class="val">'+(p.target_price?f(p.target_price):'—')+'</span><span class="lbl">停損</span><span class="val">'+(p.stop_loss?f(p.stop_loss):'—')+'</span></div>'+ 
+    '<div class="position-metrics">'+priceAgeLabel(p)+'<span class="val">'+curr+'</span><span class="lbl">買入價</span><span class="val">'+(m==='us'?fUS(p.avg_price):f(p.avg_price))+'</span><span class="lbl">股數</span><span class="val">'+(p.shares||'—')+'</span><span class="lbl">市值</span><span class="val">'+(curVal?Number(curVal.toFixed(2)):'—')+'</span><span class="lbl">未實現損益</span><span class="val '+pnlCls+'">'+(p.unrealized_pnl!=null?p.unrealized_pnl+' ('+(p.unrealized_pnl_pct||0)+'%)':'—')+'</span><span class="lbl">最大風險</span><span class="val">'+(p.risk_amount!=null?p.risk_amount:'—')+'</span><span class="lbl">目標</span><span class="val">'+(p.target_price?f(p.target_price):'—')+'</span><span class="lbl">停損</span><span class="val">'+(p.stop_loss?f(p.stop_loss):'—')+'</span></div>'+ 
     (alerts?'<div class="position-alert">⚠️ '+esc(alerts)+'</div>':'')+'<div class="position-note">'+esc(p.strategy_type||p.notes||'—')+'</div><div class="position-actions"><button class="ghost sm" data-position-open-btn="'+m+':'+esc(sym)+'">打開</button><button class="ghost sm" data-position-close="'+m+':'+esc(sym)+'">結束交易</button><button class="ghost sm danger" data-position-remove="'+m+':'+esc(sym)+'">移除</button></div></div>';}).join('');
 }
 function openPosition(mkt,id){if(mkt==='us'&&!ENABLE_US){toast('美股功能目前收起來了','warn');return;}switchMarket(mkt);if(mkt==='us')usLoadStock(id);else loadStock(id);showPage('p-trade');}
@@ -1992,7 +2011,7 @@ function journalSummary(){
 async function closePosition(mkt,id){
   mkt=normalizePositionMarket(mkt);var arr=POSITIONS[mkt]||[],idx=arr.findIndex(function(p){return String(p.symbol||p.stock_id)===String(id);});if(idx<0){toast('找不到持倉','err');return;}
   var p=arr[idx];var def=p.current_price||p.price||p.avg_price||'';var exitp=prompt('賣出價 / Exit Price',def);if(exitp===null||exitp==='')return;var reason=prompt('賣出原因（達到目標/停損出場/手動獲利/風險升高/其他）','手動結束')||'手動結束';var note=prompt('備註（可空白）','')||'';
-  var t=calcTrade(Object.assign({},p,{id:String(id)+'_'+Date.now(),market:mkt,symbol:p.symbol||p.stock_id,stock_id:p.stock_id||p.symbol,name:p.name||id,entry_price:p.avg_price,exit_price:Number(exitp),exit_reason:reason,notes:note,exit_date:new Date().toISOString().slice(0,10),closed_at:new Date().toISOString()}));
+  var t=calcTrade(Object.assign({},p,{id:String(id)+'_'+Date.now(),market:mkt,symbol:p.symbol||p.stock_id,stock_id:p.stock_id||p.symbol,name:p.name||id,entry_price:p.avg_price,exit_price:Number(exitp),exit_reason:reason,notes:note,exit_date:twToday(),closed_at:new Date().toISOString()}));
   JOURNAL[mkt]=JOURNAL[mkt]||[];JOURNAL[mkt].unshift(t);POSITIONS[mkt].splice(idx,1);await saveJournal(mkt);await savePositions(mkt);renderPositions();renderJournal();toast('已結束交易並移入日誌','ok');showPage('p-journal');
 }
 async function removeJournalTrade(mkt,key){mkt=normalizePositionMarket(mkt);JOURNAL[mkt]=(JOURNAL[mkt]||[]).filter(function(t){return tradeKey(t)!==key;});await saveJournal(mkt);renderJournal();toast('已刪除交易日誌','ok');}

@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import math
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -30,6 +31,7 @@ ROUND_TRIP_ETF = 0.00271       # ETF 一買一賣的成本（手續費 6 折兩�
 TRADE_SIZE = 50000          # 每筆約 5 萬元，和帳本的每筆上限一致
 LOG_FILE = Path(__file__).resolve().parent / "research_log.json"
 UA = {"User-Agent": "Mozilla/5.0"}
+POOL_WORKERS = 6   # 股票池日線同時抓幾檔（pipeline/picks.py 也是 6）
 
 
 def trade_net(buy: float, sell: float, code: str, daytrade: bool, fees, on: str | None = None) -> float:
@@ -492,11 +494,10 @@ def build() -> dict:
             pool = load_pool()
             if pool["codes"] and bench:
                 pool_notes = update_pool(cl, pool, bench[-1]["d"])
-                pbars = {}
-                for c in pool["codes"]:
-                    bs = yahoo(cl, c, "10y")
-                    if bs:
-                        pbars[c] = bs
+                # 150 檔 10 年日線：原本一檔一檔抓約 20~30 秒，同時抓 6 檔；pbars 仍照 pool["codes"] 的順序
+                with ThreadPoolExecutor(POOL_WORKERS) as ex:
+                    got = list(ex.map(lambda c: yahoo(cl, c, "10y"), pool["codes"]))
+                pbars = {c: bs for c, bs in zip(pool["codes"], got) if bs}
                 if len(pbars) < len(pool["codes"]) * 0.8:
                     raise RuntimeError(f"股票池日線只抓到 {len(pbars)} 檔")
                 for r in POOL_RULES:

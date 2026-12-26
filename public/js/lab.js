@@ -1,16 +1,18 @@
 /* 研究室（v14.3）：讀每日自動重算的評分表 data/research.json。標籤由程式依固定門檻判定。 */
 var LAB=(function(){
-  var data=null,loading=false;
+  var data=null,loading=false,failed=false;
   function $(id){return document.getElementById(id);}
   function e(s){return String(s==null?"":s).replace(/[&<>'"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"}[c];});}
   function pc(v){if(v==null||isNaN(v))return '<span class="lb-na">—</span>';return '<span class="'+(v>0?"up":v<0?"down":"")+'">'+(v>0?"+":"")+Number(v).toFixed(2)+'%</span>';}
   function seg(title,s,hint,vs){vs=vs||"0050";
+    // 「上線後」最不受事後挑選影響，但筆數少時不能叫「最可信」
+    if(s&&s.n&&title==="上線後"&&data&&s.n<(data.min_n||30))hint="規則定稿後才發生，但只有 "+s.n+(vs==="0050"?" 筆":" 期")+"，還看不出好壞";
     if(!s||!s.n)return '<div class="lb-seg"><div class="lb-seg-t">'+title+'</div><div class="lb-na">還沒有資料</div><div class="lb-hint">'+hint+'</div></div>';
     return '<div class="lb-seg"><div class="lb-seg-t">'+title+'（'+s.n+(vs==="0050"?' 筆':' 期')+'）</div><div>'+(vs==="0050"?'每筆':'每期')+'平均 '+pc(s.avg_net_pct)+'</div><div>比 '+e(vs)+' '+pc(s.avg_excess_pct)+'</div><div class="lb-hint">勝率 '+s.win_rate_pct+'%　'+hint+'</div></div>';
   }
   function render(){
     var box=$("labBody");if(!box)return;
-    if(!data){box.innerHTML='<div class="lb-na">評分表還沒產生，下一次排程（交易日盤前、收盤後與晚上）後會出現。</div>';return;}
+    if(!data){box.innerHTML=failed?'<div class="lb-na">評分表載入失敗（網路不穩或剛更新），請稍後重新整理。</div>':'<div class="lb-na">評分表還沒產生，下一次排程（交易日盤前、收盤後與晚上）後會出現。</div>';return;}
     var c=data.counts||{},cls={"可用":"ok","研究中":"mid","未通過":"bad"};
     var h='<div class="lb-verdict">'+(c["可用"]?'目前有 '+c["可用"]+' 條規則通過檢驗。':'目前沒有任何一條規則通過檢驗。能做的最好選擇仍是持有 0050。')+'</div>';
     h+='<div class="lb-counts"><span class="lb-tag ok">可用 '+(c["可用"]||0)+'</span><span class="lb-tag mid">研究中 '+(c["研究中"]||0)+'</span><span class="lb-tag bad">未通過 '+(c["未通過"]||0)+'</span><span class="lb-age">'+e(data.today)+' 更新，已自動重算 '+(data.runs||1)+' 次</span></div>';
@@ -39,7 +41,8 @@ var LAB=(function(){
   async function open(){
     if(data||loading){render();return;}
     loading=true;
-    try{var r=await fetch("data/research.json?t="+Math.floor(Date.now()/6e5));if(r.ok)data=await r.json();}catch(x){}
+    failed=false;
+    try{var r=await fetch("data/research.json?t="+Math.floor(Date.now()/6e5));if(r.ok)data=await r.json();else failed=r.status!==404;}catch(x){failed=true;}
     loading=false;render();
   }
   return {open:open,_data:function(){return data;}};
