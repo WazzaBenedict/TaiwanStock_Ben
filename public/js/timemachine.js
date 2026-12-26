@@ -8,7 +8,7 @@
     }
     async function runTm(){
       var msg=document.getElementById("tmMsg"),out=document.getElementById("tmOut");
-      var q={stock_id:v("tmId"),date:v("tmDate"),orb_minutes:v("tmOrb"),target_r:v("tmR"),shares:v("tmShares"),fee_discount:v("tmDisc"),slip_ticks:v("tmSlip")};
+      var q={stock_id:v("tmId"),date:v("tmDate"),orb_minutes:v("tmOrb"),target_r:v("tmR"),shares:v("tmShares"),fee_discount:v("tmDisc"),slip_ticks:v("tmSlip")};if(v("tmDays"))q.days=v("tmDays");
       if(!/^\d{4,6}[A-Z]?$/.test(q.stock_id)||!q.date){msg.textContent="請輸入股票代號與日期";return;}
       if(v("tmEntry")){q.entry=v("tmEntry");q.stop=v("tmStop");q.target=v("tmTarget");q.entry_time=v("tmTime");
         if(!q.stop||!q.target||!q.entry_time){msg.textContent="手動計畫需要進場價、進場時間、停損與停利";return;}}

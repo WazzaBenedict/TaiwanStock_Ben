@@ -29,7 +29,7 @@ def timemachine(
     slip_ticks: int = Query(1, ge=0, le=5),
     replays: int = Query(10000, ge=100, le=20000),
     seed: int = tm.DEFAULT_SEED,
-    days: int = Query(60, ge=20, le=120),
+    days: int = Query(60, ge=20, le=250),
     source: str = Query("auto", pattern="^(auto|finmind|yahoo)$"),
 ):
     """Sync def: FastAPI runs it in a worker thread, so the FinMind calls don't block the loop."""
