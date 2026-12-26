@@ -15,10 +15,12 @@ var TODAY=null;
     var g=d.gap_estimate||{},r=d.risk||{},ov=d.overnight||{},age=ageText(d.generated_at),hl=d.hit_log||{};
     var off=false;try{off=typeof twClosedToday==="function"?twClosedToday():/Sat|Sun/.test(new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Taipei",weekday:"short"}).format(new Date()));}catch(x){}  // 週末與休市日：卡片內容是下個交易日的預估
     var nd=off&&window.NEXT_PICKS&&window.NEXT_PICKS.for_date,ndt=nd?" "+nd.slice(5).replace("-","/")+" 週"+"日一二三四五六".charAt(new Date(nd+"T12:00:00Z").getUTCDay()):"";
-    var h='<div class="td-head"><span class="td-kicker">'+(off?(ndt?"休市 · 預估"+ndt:"休市 · 下個交易日預估"):"今日")+'</span><span class="td-age'+(age.stale?" stale":"")+'">'+e(age.text)+(age.stale?"（資料較舊）":"")+'</span></div>';
+    // 平日收盤後（有今日實際結果）：快照的開盤預估仍是今天早上那一盤（夜盤隔天清晨才有資料），不是明天的
+    var done=!off&&!!d.actual&&(typeof twToday!=="function"||d.actual.date===twToday());
+    var h='<div class="td-head"><span class="td-kicker">'+(off?(ndt?"休市 · 預估"+ndt:"休市 · 下個交易日預估"):(done?"今日 · 已收盤":"今日"))+'</span><span class="td-age'+(age.stale?" stale":"")+'">'+e(age.text)+(age.stale?"（資料較舊）":"")+'</span></div>';
     h+='<div class="td-grid">';
-    h+='<div class="td-box"><div class="td-label">0050 開盤預估</div><div class="td-big">'+(g.ok?pc(g.pct):"—")+'</div><div class="td-sub">'+e(g.note||"")+'</div><div class="td-sub">只預估開盤，不預測收盤</div></div>';
-    h+='<div class="td-box td-risk td-'+e(r.color||"unknown")+'"><div class="td-label">大盤風險燈</div><div class="td-big"><span class="td-dot"></span>'+e(r.label||"—")+'</div><div class="td-sub">'+e(r.text||"")+'</div>'+(r.ok?'<div class="td-sub">距 200 日線 '+pc(r.dist_ma200_pct,1)+' · 20 日波動 '+e(r.vol20_pct)+'% · '+e(r.note)+'</div>':"")+'</div>';
+    h+='<div class="td-box"><div class="td-label">'+(done?"今早開盤預估（已開過）":"0050 開盤預估")+'</div><div class="td-big">'+(g.ok?pc(g.pct):"—")+'</div><div class="td-sub">'+e(g.note||"")+'</div><div class="td-sub">'+(done?"實際結果見下方「今日結果」；下個交易日的預估明早盤前更新":"只預估開盤，不預測收盤")+'</div></div>';
+    h+='<div class="td-box td-risk td-'+e(r.color||"unknown")+'"><div class="td-label">大盤風險燈</div><div class="td-big"><span class="td-dot"></span>'+e(r.label||"—")+'</div><div class="td-sub">'+e(r.text||"")+'</div>'+(r.ok?'<div class="td-sub">距 200 日線 '+pc(r.dist_ma200_pct,1)+' · 20 日波動（年化）'+e(r.vol20_pct)+'% · '+e(r.note)+'</div>':"")+'</div>';
     h+='</div>';
     var us=(ov.us||[]);
     if(us.length||ov.night){
@@ -29,7 +31,7 @@ var TODAY=null;
     }
     var w=d.watchlist||[];
     if(w.length){
-      h+='<div class="td-label td-sec">觀察名單</div><div class="td-scroll"><table class="td-table"><thead><tr><th>代號</th><th>收盤</th><th>漲跌</th><th>距<br>200 日線</th><th>20 日<br>波動</th><th>月營收<br>年增</th></tr></thead><tbody>';
+      h+='<div class="td-label td-sec">觀察名單</div><div class="td-scroll"><table class="td-table"><thead><tr><th>代號</th><th>收盤</th><th>漲跌</th><th>距<br>200 日線</th><th>年化<br>波動</th><th>月營收<br>年增</th></tr></thead><tbody>';
       w.forEach(function(x){
         h+='<tr><td><button class="td-link" data-td-stock="'+e(x.code)+'">'+e(x.code)+'</button>'+(x.disposition?' <span class="td-warn">處置</span>':"")+'</td><td>'+e(x.close)+'</td><td>'+pc(x.chg_pct)+'</td><td>'+pc(x.dist_ma200_pct,1)+'</td><td>'+(x.vol20_pct==null?"—":e(x.vol20_pct)+"%")+'</td><td>'+(x.rev_yoy_pct==null?'<span class="td-na">—</span>':pc(x.rev_yoy_pct,1))+'</td></tr>';
       });

@@ -39,20 +39,26 @@ var LEDGER=(function(){
     try{
       var res=await apiFetch(API+"/api/ledger/compute",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({fills:fills,fee_discount:(typeof feeDisc==="function"?feeDisc():null),rules:userRules()})},100000);
-      if(!res.ok)throw new Error("HTTP "+res.status);
+      if(!res.ok)throw new Error(res.status>=500?"主機正在喚醒或暫時故障（"+res.status+"），約 1 分鐘後按「重新計算」。":"主機回應錯誤（"+res.status+"）。");
       result=await res.json();render();
       var d=result.data||{};
       status("已計算 "+result.fees.fills+" 筆成交。0050 資料到 "+(d.last_0050_date||"（抓不到）")+"。");
-    }catch(x){status("計算失敗："+x.message,"bad");}
+    }catch(x){status("計算失敗："+x.message+"你的 "+fills.length+" 筆成交已存好，不會不見。","bad");if(!result)renderDown();}
     busy=false;if(again){again=false;compute();}
   }
 
+  // 後端算不出來時，不要顯示「尚無資料」讓人以為紀錄不見了
+  function renderDown(){
+    var msg='<div class="lg-empty">暫時算不出來（主機沒回應），恢復後按上方「重新計算」。</div>';
+    ["lgWeekly","lgViol","lgPos","lgTrades"].forEach(function(id){if($(id))$(id).innerHTML=msg;});
+    if($("lgSummary"))$("lgSummary").innerHTML="";if($("lgVerdict"))$("lgVerdict").innerHTML="";
+  }
   function box(label,big,sub){return '<div class="lg-box"><div class="lg-label">'+label+'</div><div class="lg-big">'+big+'</div><div class="lg-sub">'+(sub||"")+'</div></div>';}
   function aggSub(a){return a.n?(a.n+" 筆，勝率 "+a.win_rate_pct+"%，成本 "+Math.round(a.cost).toLocaleString("en-US")+" 元"):"尚無交易";}
   function render(){
     var S=$("lgSummary"),W=$("lgWeekly"),V=$("lgViol"),P=$("lgPos"),T=$("lgTrades"),N=$("lgNotes"),V2=$("lgVerdict");
     if(!S)return;
-    if(!result){S.innerHTML="";W.innerHTML=P.innerHTML=T.innerHTML=V.innerHTML='<div class="lg-empty">尚無資料</div>';N.innerHTML="";V2.innerHTML="";drawChart([]);return;}
+    if(!result){S.innerHTML="";W.innerHTML=P.innerHTML=T.innerHTML=V.innerHTML='<div class="lg-empty">記下第一筆成交後，這裡會自動算出來</div>';N.innerHTML="";V2.innerHTML="";drawChart([]);return;}
     var s=result.summary,a=s.all;
     var verdict="";
     if(a.n&&a.vs_0050!=null){
@@ -161,7 +167,7 @@ var LEDGER=(function(){
       if(!text){P.innerHTML='<div class="lg-sub warn">請選一個檔案，或把對帳單表格貼到框裡。</div>';return;}
       P.innerHTML='<div class="lg-sub">解析中。主機若在休眠，喚醒大約需要一分鐘。</div>';
       var res=await apiFetch(API+"/api/ledger/import",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:text})},100000);
-      if(!res.ok)throw new Error("HTTP "+res.status);
+      if(!res.ok)throw new Error(res.status>=500?"主機正在喚醒或暫時故障（"+res.status+"），約 1 分鐘後再按一次。":"主機回應錯誤（"+res.status+"）。");
       var r=await res.json();
       if(r.error){P.innerHTML='<div class="lg-sub warn">'+e(r.error)+'</div>';return;}
       var have={};fills.forEach(function(f){have[f.id]=1;});

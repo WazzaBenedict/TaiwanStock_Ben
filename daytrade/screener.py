@@ -27,6 +27,7 @@ import statistics
 import sys
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 try:
@@ -310,8 +311,26 @@ def live_levels(stock_ids: list[str], rule: tm.Rule | None = None, costs: DayTra
 
 # ── the screen ───────────────────────────────────────────────────────────────
 
+def prefetch_sessions(stock_ids: list[str], end_date: str, pause: float = 0.3, workers: int = 4) -> dict:
+    """Fetch 5-minute sessions for several stocks at once (each worker still pauses after
+    every stock). Returns {stock_id: sessions or DataError}, same order as stock_ids;
+    any other exception propagates like the old one-by-one loop."""
+    def one(sid):
+        try:
+            return load_sessions(sid, end_date)
+        except DataError as e:
+            return e
+        finally:
+            time.sleep(pause)
+    if not stock_ids:
+        return {}
+    with ThreadPoolExecutor(max(1, min(workers, len(stock_ids)))) as ex:
+        return dict(zip(stock_ids, ex.map(one, stock_ids)))
+
+
 def screen(top: int = 40, rule: tm.Rule | None = None, costs: DayTradeCosts | None = None,
-           min_range_pct: float = 2.0, pause: float = 0.3, use_cache: bool = True, log=None) -> dict:
+           min_range_pct: float = 2.0, pause: float = 0.3, use_cache: bool = True, log=None,
+           workers: int = 4) -> dict:
     rule = rule or tm.Rule()
     costs = costs or DayTradeCosts()
     today = taipei_today().isoformat()
@@ -338,6 +357,10 @@ def screen(top: int = 40, rule: tm.Rule | None = None, costs: DayTradeCosts | No
     if not dtl:
         notes.append("無法取得證交所現股當沖名單，未以此過濾，請自行確認可當沖。")
     rows, skipped = [], []
+    # 冷啟動時這段原本一檔一檔抓（40 檔約 45 秒）；先平行抓好，下面照原順序處理，結果不變
+    fetched = prefetch_sessions([u["stock_id"] for u in uni
+                                 if not (dtl and u["stock_id"] not in dtl) and u["stock_id"] not in punish],
+                                today, pause, workers)
     for u in uni:
         sid = u["stock_id"]
         if dtl and sid not in dtl:
@@ -346,13 +369,10 @@ def screen(top: int = 40, rule: tm.Rule | None = None, costs: DayTradeCosts | No
         if sid in punish:
             skipped.append({"stock_id": sid, "name": u["name"], "reason": "處置股", "kind": "處置股"})
             continue
-        try:
-            sessions = load_sessions(sid, today)
-        except DataError as e:
-            skipped.append({"stock_id": sid, "name": u["name"], "reason": "分 K 取得失敗：%s" % str(e)[:80], "kind": "資料失敗"})
+        sessions = fetched[sid]
+        if isinstance(sessions, DataError):
+            skipped.append({"stock_id": sid, "name": u["name"], "reason": "分 K 取得失敗：%s" % str(sessions)[:80], "kind": "資料失敗"})
             continue
-        finally:
-            time.sleep(pause)
         sessions = {k: v for k, v in sessions.items() if k < today}  # completed sessions only
         if len(sessions) < tm.MIN_POOL:
             skipped.append({"stock_id": sid, "name": u["name"], "reason": "分 K 只有 %d 天" % len(sessions), "kind": "資料不足"})

@@ -4,7 +4,7 @@ V12.9.2 Multi-Portfolio Watchlist Manager
 版本：見 APP_VERSION
 """
 import os, re, asyncio, json, time, hashlib
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import xml.etree.ElementTree as ET
 import httpx, numpy as np, pandas as pd
@@ -14,7 +14,7 @@ import cloudstore
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-APP_VERSION = "15.9.0"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
+APP_VERSION = "15.10.0"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
 
 app = FastAPI(title="台股作戰室 API", version=APP_VERSION)
 _raw = os.getenv("ALLOWED_ORIGINS",
@@ -491,10 +491,14 @@ async def _ffy(sid, days, cl):
         except: continue
     return None
 
+def _twse_months(today, n:int=3) -> list[str]:
+    """這個月往前 n 個月（YYYYMM）。用「減 30 天」會在 31 號重複同一個月、漏掉更早的月份（例如 3/31 漏掉 2 月）。"""
+    k=today.year*12+today.month-1
+    return [f"{(k-i)//12:04d}{(k-i)%12+1:02d}" for i in range(n)]
+
 async def _fft(sid, cl):
-    frames=[]; today=datetime.today()
-    for dm in range(3):
-        dt=(today-timedelta(days=30*dm)).strftime("%Y%m")
+    frames=[]; today=datetime.now(timezone(timedelta(hours=8)))
+    for dt in _twse_months(today):
         try:
             r=await cl.get(f"https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date={dt}01&stockNo={sid}&response=json",timeout=HTTP_TIMEOUT,follow_redirects=True)
             rows=r.json().get("data",[])
