@@ -1,0 +1,41 @@
+/* Sponsor 資料卡（v16） */
+.sp{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px;animation:spIn .35s ease both}
+@keyframes spIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.sp{animation:none}.sp-bars i{transition:none}}
+.sp-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.sp-kicker{font-weight:900;font-size:16px;border-left:5px solid var(--cyan);padding-left:8px}
+.sp-date{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.sp-flag{border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.6;margin-bottom:8px;border:1px solid var(--line)}
+.sp-flag.ok{color:var(--muted)}
+.sp-flag.mid{border-color:var(--yellow);background:rgba(251,191,36,.08)}
+.sp-flag.bad{border-color:var(--up);background:rgba(232,56,79,.1)}
+.sp-warn{border:1px dashed var(--yellow);border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.6;margin-bottom:8px;color:var(--yellow)}
+.sp-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+.sp-box{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0}
+.sp-t{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:4px}
+.sp-big{font-family:var(--mono);font-size:26px;font-weight:900;line-height:1.2}
+.sp-lv{font-family:var(--body);font-size:12px;font-weight:700;color:var(--muted);margin-left:8px}
+.sp-sub{font-size:12px;line-height:1.7;color:var(--text);margin:4px 0 8px}
+.sp-hint,.sp-note{font-size:11px;line-height:1.7;color:var(--muted)}
+.sp-note{margin-top:10px}
+.sp-na{font-size:13px;color:var(--muted);line-height:1.7}
+.sp-kv{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0;border-top:1px solid var(--line)}
+.sp-kv b{font-family:var(--mono)}
+.sp-bars{display:flex;align-items:flex-end;gap:2px;height:44px;margin:6px 0}
+.sp-bars i{flex:1;background:#3b5275;border-radius:2px 2px 0 0;min-width:2px;transition:height .4s ease}
+.sp-bars i.warm{background:var(--yellow)}
+.sp-bars i.hot{background:var(--up)}
+.sp-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sp-tb{width:100%;border-collapse:collapse;font-size:12px}
+.sp-tb th{text-align:left;color:var(--muted);font-weight:700;padding:4px 0;border-bottom:1px solid var(--line)}
+.sp-tb td{padding:5px 0;border-bottom:1px solid var(--line)}
+.sp-tb td:last-child{text-align:right;font-family:var(--mono);white-space:nowrap}
+.sp .up{color:var(--up)}.sp .down{color:var(--down)}
+@media (max-width:640px){.sp-grid,.sp-two{grid-template-columns:1fr}}
+/* 研究室：1 分 K 當沖規則成績單 */
+.d1-wrap{overflow-x:auto}
+.d1-tb{width:100%;border-collapse:collapse;font-size:12px;font-family:var(--mono)}
+.d1-tb th{text-align:right;color:var(--muted);font-weight:700;padding:6px 6px;border-bottom:1px solid var(--line);white-space:nowrap;font-family:var(--body)}
+.d1-tb td{text-align:right;padding:6px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+.d1-tb th:first-child,.d1-tb td:first-child{text-align:left;font-family:var(--body);white-space:normal;min-width:170px}
+.d1-tb .up{color:var(--up)}.d1-tb .down{color:var(--down)}

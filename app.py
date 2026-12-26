@@ -14,7 +14,7 @@ import cloudstore
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-APP_VERSION = "15.10.0"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
+APP_VERSION = "16.0.0"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
 
 app = FastAPI(title="台股作戰室 API", version=APP_VERSION)
 _raw = os.getenv("ALLOWED_ORIGINS",
@@ -31,6 +31,8 @@ from daytrade.api import router as daytrade_router
 from ledger.api import make_router as _ledger_router
 from twcosts import net_return as _tw_net_return, broker as _tw_broker, is_etf as _tw_is_etf
 app.include_router(daytrade_router)
+from sponsor.api import router as sponsor_router  # v16：FinMind Sponsor 資料卡
+app.include_router(sponsor_router)
 def _name_to_code(name: str) -> str | None:
     """對帳單只有股票名稱時，用股票清單查代號（名稱要完全相同）。"""
     if not STOCK_MASTER: _lfm()

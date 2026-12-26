@@ -146,45 +146,63 @@ def fetch_finmind_day(stock_id: str, date: str, token: str | None = None, timeou
 
 
 def load_sessions_finmind(stock_id: str, end_date: str, days: int = 60, token: str | None = None,
-                          use_cache: bool = True, pause: float = 0.3) -> dict[str, list[list[float]]]:
+                          use_cache: bool = True, pause: float = 0.3, workers: int = 6) -> dict[str, list[list[float]]]:
     """Up to `days` trading sessions ending on `end_date` (inclusive), as 5-minute bars.
 
     Walks back over calendar days (weekends skipped) until enough non-empty sessions
     are found or 2x`days` weekdays were tried. Days already in the cache are not
     re-fetched; today's date is never cached because the session may be incomplete.
+    Uncached days are fetched `workers` at a time (v16: a 250-day replay would take
+    minutes one by one).
     """
+    from concurrent.futures import ThreadPoolExecutor
+
     end = dt.date.fromisoformat(end_date)
     today = taipei_today()
     sessions: dict[str, list[list[float]]] = {}
     tried, d = 0, end
     errors = []
-    while len(sessions) < days and tried < days * 2:
-        if d.weekday() < 5:
-            tried += 1
-            ds = d.isoformat()
-            cpath = CACHE_DIR / stock_id / (ds + ".json")
-            rows = None
-            if use_cache and cpath.exists():
-                rows = json.loads(cpath.read_text(encoding="utf-8"))
-            else:
-                try:
-                    rows = fetch_finmind_day(stock_id, ds, token)
-                except TierError:
-                    raise  # every other day will fail the same way
-                except DataError as e:
-                    errors.append(str(e))
+
+    def one(day: dt.date):
+        ds = day.isoformat()
+        cpath = CACHE_DIR / stock_id / (ds + ".json")
+        if use_cache and cpath.exists():
+            return ds, json.loads(cpath.read_text(encoding="utf-8")), None
+        try:
+            rows = fetch_finmind_day(stock_id, ds, token)
+        except TierError as e:
+            return ds, None, e
+        except DataError as e:
+            return ds, None, e
+        if use_cache and day < today:
+            cpath.parent.mkdir(parents=True, exist_ok=True)
+            cpath.write_text(json.dumps(rows), encoding="utf-8")
+        return ds, rows, None
+
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        while len(sessions) < days and tried < days * 2:
+            batch = []
+            while len(batch) < max(1, workers) and tried + len(batch) < days * 2:
+                if d.weekday() < 5:
+                    batch.append(d)
+                d -= dt.timedelta(days=1)
+            tried += len(batch)
+            fetched = False
+            for ds, rows, err in pool.map(one, batch):
+                if isinstance(err, TierError):
+                    raise err  # every other day will fail the same way
+                if err is not None:
+                    errors.append(str(err))
                     if len(errors) >= 5 and not sessions:
                         raise DataError("; ".join(errors[:3]))
-                    rows = None
-                if rows is not None and use_cache and d < today:
-                    cpath.parent.mkdir(parents=True, exist_ok=True)
-                    cpath.write_text(json.dumps(rows), encoding="utf-8")
+                    continue
+                fetched = True
+                if rows and len(sessions) < days:
+                    bars = fill_quiet_bars(minute_rows_to_bars(rows))
+                    if bars is not None:
+                        sessions[ds] = bars
+            if fetched and pause:
                 time.sleep(pause)
-            if rows:
-                bars = fill_quiet_bars(minute_rows_to_bars(rows))
-                if bars is not None:
-                    sessions[ds] = bars
-        d -= dt.timedelta(days=1)
     return dict(sorted(sessions.items()))
 
 
