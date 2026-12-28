@@ -43,7 +43,7 @@
       var n=px*1000*lots,cost=fee(n)*2+Math.floor(n*0.0015),be=cost/n*100,loss=n*sp/100+cost,T=totals(),now=twNow(),bad=[],warn=[];
       if(n>c.maxN)bad.push("金額 "+nt(n)+" 超過每筆上限 "+nt(c.maxN));
       if(n>c.credit)bad.push("超過當沖額度 "+nt(c.credit));
-      if(px<20||px>50)bad.push("股價不在 20～50 元（太低跳動比例大、太高 1 張就太重）");
+      if(px<20||px>100)bad.push("股價不在 20～100 元（太低跳動比例大；超過 100 元 1 跳變 0.5 元，來回成本約加倍）");
       if(T.all<=-c.total)bad.push("已到總停損，停止真錢當沖");
       else if(T.day<=-c.day)bad.push("今天已到每日停損");
       else if(T.day-loss< -c.day)bad.push("這筆若停損，今天會虧到 "+nt(T.day-loss)+"，超過每日停損");
