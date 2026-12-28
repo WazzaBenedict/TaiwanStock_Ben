@@ -14,7 +14,7 @@ import cloudstore
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-APP_VERSION = "16.1.0"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
+APP_VERSION = "16.2.0"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
 
 app = FastAPI(title="台股作戰室 API", version=APP_VERSION)
 _raw = os.getenv("ALLOWED_ORIGINS",
@@ -28,6 +28,7 @@ app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS,
 
 # Day-trade research tools (台股時光機): see daytrade/
 from daytrade.api import router as daytrade_router
+from daytrade import precheck as dt_precheck_mod
 from ledger.api import make_router as _ledger_router
 from twcosts import net_return as _tw_net_return, broker as _tw_broker, is_etf as _tw_is_etf
 app.include_router(daytrade_router)
@@ -1906,6 +1907,42 @@ async def get_stock_lite(stock_id:str):
     try: macro=await asyncio.wait_for(fetch_macro_context(),timeout=5)
     except: macro={}
     return await _analyze_stock_lite(stock_id,macro)
+
+
+_dt_prev_cache: dict[str,tuple[str,float,str|None]]={}
+
+@app.get("/api/dt-precheck/{stock_id}")
+async def dt_precheck(stock_id:str,price:float=Query(...,gt=0,le=100000),
+                      prev_close:float|None=Query(None,gt=0,le=100000),vwap:float|None=Query(None,gt=0,le=100000)):
+    """下單前的三條「不要做」（不追 +7%、不接跌停、不買高於均價 3%）。
+    昨收、均價有帶就用帶的（使用者照券商 App 手動填），沒帶才去抓：昨收用 MIS，均價用今日 5 分 K 估。"""
+    if not re.match(r"^\d{4,6}[A-Z]?$",stock_id): raise HTTPException(400,detail="股票代號格式錯誤")
+    notes=[]; src={"prev_close":"手動" if prev_close else None,"vwap":"手動" if vwap else None}; name=None
+    today=dt_precheck_mod.taipei_today().isoformat(); snap=None
+    async def _snap():
+        try: return await asyncio.wait_for(asyncio.to_thread(dt_precheck_mod.today_vwap,stock_id),timeout=20)
+        except Exception: return {"vwap":None,"prev_close":None,"note":"抓不到今天的分 K，均價請自己填（券商 App 的「均價」）。"}
+    if prev_close is None:
+        c=_dt_prev_cache.get(stock_id)
+        if c and c[0]==today: prev_close,name=c[1],c[2]; src["prev_close"]="TWSE MIS"
+        else:
+            try: rt=await asyncio.wait_for(fetch_tw_quote(stock_id),timeout=8)
+            except Exception: rt=None
+            if rt and rt.get("previous_close"):
+                prev_close=float(rt["previous_close"]); src["prev_close"]="TWSE MIS"; name=rt.get("stock_name")
+                _dt_prev_cache[stock_id]=(today,prev_close,name)   # 昨收一天只會有一個，不用每次都去敲 MIS
+            else:
+                snap=await _snap()
+                if snap.get("prev_close"): prev_close=float(snap["prev_close"]); src["prev_close"]="Yahoo"
+                else: notes.append("抓不到昨收，請自己填。")
+    if vwap is None:
+        snap=snap or await _snap()
+        vwap=snap.get("vwap"); src["vwap"]="Yahoo 5 分 K 估算" if vwap else None
+        if snap.get("note"): notes.append(snap["note"])
+    out=dt_precheck_mod.evaluate(price,prev_close,vwap)
+    out.update({"stock_id":stock_id,"stock_name":name or get_stock_name(stock_id,None),"source":src,"notes":notes,
+                "disclaimer":"只是照回測結果攔下明顯不利的進場，不代表沒被攔下就會賺。除權息當天昨收請填參考價。"})
+    return out
 
 
 @app.get("/api/stock-lite-batch")
