@@ -53,6 +53,7 @@ def test_missing_data_is_unknown_not_ok():
 
 
 def test_today_vwap_refuses_yesterdays_bars(monkeypatch):
+    monkeypatch.setattr(pc, "finmind_snapshot", lambda sid: None)
     monkeypatch.setattr(pc, "yahoo_today", lambda sid: ("2000-01-03", [[10, 10, 10, 12, 5]], {"regularMarketPrice": 12.0}))
     got = pc.today_vwap("2330")
     assert got["vwap"] is None and got["prev_close"] == 12.0   # 盤前：上一個交易日的收盤就是今天的昨收
@@ -60,8 +61,47 @@ def test_today_vwap_refuses_yesterdays_bars(monkeypatch):
     monkeypatch.setattr(pc, "yahoo_today", lambda sid: (today, [[10, 11, 9, 10, 5]] * 3, {"previousClose": 9.8}))
     got = pc.today_vwap("2330")
     assert got["vwap"] == 10.0 and got["as_of"] == "09:15" and got["prev_close"] == 9.8
+    assert got["source"].startswith("Yahoo")
     monkeypatch.setattr(pc, "yahoo_today", lambda sid: None)
-    assert pc.today_vwap("2330") == {"vwap": None, "prev_close": None, "note": pc.today_vwap("2330")["note"]}
+    assert pc.today_vwap("2330")["vwap"] is None and pc.today_vwap("2330")["prev_close"] is None
+
+
+def test_today_vwap_prefers_finmind_realtime(monkeypatch):
+    today = pc.taipei_today().isoformat()
+    monkeypatch.setattr(pc, "yahoo_today", lambda sid: (_ for _ in ()).throw(AssertionError("有即時資料就不該問 Yahoo")))
+    monkeypatch.setattr(pc, "finmind_snapshot", lambda sid: {"date": today, "time": "09:22:18", "close": 80.6,
+                                                             "prev_close": 82.3, "vwap": 81.72})
+    got = pc.today_vwap("2303")
+    assert got["vwap"] == 81.72 and got["prev_close"] == 82.3 and got["as_of"] == "09:22"
+    assert got["source"] == "FinMind 即時"
+    # 盤前：快照還是上一個交易日的，不能拿它的均價，但收盤價就是今天的昨收
+    monkeypatch.setattr(pc, "finmind_snapshot", lambda sid: {"date": "2000-01-03", "time": "13:30:00", "close": 82.3,
+                                                             "prev_close": 81.0, "vwap": 82.0})
+    got = pc.today_vwap("2303")
+    assert got["vwap"] is None and got["prev_close"] == 82.3
+
+
+def test_finmind_snapshot_parses_row_and_needs_token(monkeypatch):
+    assert pc.finmind_snapshot("2303", token="") is None
+    payload = {"data": [{"stock_id": "2303", "close": 80.6, "change_price": -1.7, "average_price": 81.72,
+                         "total_volume": 6308, "date": "2026-12-28 09:22:18.000000"}]}
+
+    class Resp:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return pc.json.dumps(payload).encode()
+    seen = {}
+    def fake_open(req, timeout=0):
+        seen["url"] = req.full_url; seen["auth"] = req.get_header("Authorization"); return Resp()
+    monkeypatch.setattr(pc.urllib.request, "urlopen", fake_open)
+    got = pc.finmind_snapshot("2303", token="t")
+    assert got == {"date": "2026-12-28", "time": "09:22:18", "close": 80.6, "prev_close": 82.3, "vwap": 81.72}
+    assert seen["url"].endswith("data_id=2303") and seen["auth"] == "Bearer t"
+    payload["data"][0]["total_volume"] = 0
+    assert pc.finmind_snapshot("2303", token="t")["vwap"] is None
+    def boom(req, timeout=0): raise OSError("down")
+    monkeypatch.setattr(pc.urllib.request, "urlopen", boom)
+    assert pc.finmind_snapshot("2303", token="t") is None
 
 
 @pytest.fixture

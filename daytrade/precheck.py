@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import urllib.parse
 import urllib.request
 
@@ -61,23 +62,67 @@ def yahoo_today(stock_id: str, timeout: int = 15) -> tuple[str, list, dict] | No
     return None
 
 
+FINMIND_SNAPSHOT_URL = "https://api.finmindtrade.com/api/v4/taiwan_stock_tick_snapshot"
+
+
+def finmind_snapshot(stock_id: str, token: str | None = None, timeout: int = 10) -> dict | None:
+    """FinMind 即時快照（Sponsor）：average_price 就是交易所算的當日均價，沒有延遲。
+    沒有金鑰、不是 Sponsor、或抓不到都回 None，由呼叫端退回 Yahoo。"""
+    token = token if token is not None else os.getenv("FINMIND_TOKEN", "")
+    if not token:
+        return None
+    url = FINMIND_SNAPSHOT_URL + "?data_id=" + urllib.parse.quote(stock_id)
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            rows = (json.loads(r.read().decode("utf-8")) or {}).get("data") or []
+    except Exception:
+        return None
+    for row in rows:
+        if str(row.get("stock_id")) != stock_id:
+            continue
+        stamp = str(row.get("date") or "")
+        close, chg = _f(row.get("close")), row.get("change_price")
+        try:
+            prev = _f(close - float(chg)) if close is not None and chg is not None else None
+        except (TypeError, ValueError):
+            prev = None
+        has_vol = (row.get("total_volume") or 0) > 0
+        return {"date": stamp[:10], "time": stamp[11:19], "close": close, "prev_close": prev,
+                "vwap": _f(row.get("average_price")) if has_vol else None}
+    return None
+
+
 def today_vwap(stock_id: str) -> dict:
-    """抓今天到目前為止的 5 分 K 算均價，順便帶回 Yahoo 的昨收（MIS 抓不到時備用）。
-    不是今天的資料就不給均價（不能拿昨天的均價來比）；這時「昨收」就是那一天的收盤。"""
+    """今日均價與昨收。先用 FinMind 即時快照（交易所的均價，不延遲）；拿不到才用 Yahoo 5 分 K 估
+    （實測約慢 15～20 分鐘，剛開盤常常沒有量）。不是今天的資料就不給均價，
+    這時「昨收」就是那一天的收盤。"""
+    today = taipei_today().isoformat()
+    snap = finmind_snapshot(stock_id)
+    if snap and snap["date"] == today and snap.get("vwap"):
+        return {"vwap": snap["vwap"], "prev_close": snap.get("prev_close"), "as_of": snap["time"][:5],
+                "source": "FinMind 即時", "prev_source": "FinMind 即時",
+                "note": "均價是 FinMind 即時資料（%s）。" % snap["time"]}
+    if snap and snap["date"] and snap["date"] < today and snap.get("close"):
+        return {"vwap": None, "prev_close": snap["close"], "prev_source": "FinMind",
+                "note": "今天還沒有成交（盤前或休市），均價開盤後才有。"}
     got = yahoo_today(stock_id)
     if not got:
         return {"vwap": None, "prev_close": None, "note": "抓不到今天的分 K，均價請自己填（券商 App 的「均價」）。"}
     ds, bars, meta = got
-    if ds != taipei_today().isoformat():
+    if ds != today:
         last = [b for b in bars if b]
         prev = meta.get("regularMarketPrice") or (last[-1][3] if last else None)
-        return {"vwap": None, "prev_close": _f(prev), "note": "今天還沒有分 K（盤前或休市），均價開盤後才有。"}
+        return {"vwap": None, "prev_close": _f(prev), "prev_source": "Yahoo",
+                "note": "今天還沒有分 K（盤前或休市），均價開盤後才有。"}
     prev = _f(meta.get("previousClose") or meta.get("chartPreviousClose"))
     v = session_vwap(bars)
     if v is None:
-        return {"vwap": None, "prev_close": prev, "note": "今天的分 K 還沒有成交量，均價請自己填。"}
+        return {"vwap": None, "prev_close": prev, "prev_source": "Yahoo",
+                "note": "今天的分 K 還沒有成交量，均價請自己填（券商 App 的「均價」）。"}
     return {"vwap": round(v, 2), "prev_close": prev, "as_of": bar_time(len(bars)),
-            "note": "均價用 Yahoo 5 分 K 估算到約 %s，可能延遲幾分鐘；以券商 App 的均價為準。" % bar_time(len(bars))}
+            "source": "Yahoo 5 分 K 估算", "prev_source": "Yahoo",
+            "note": "均價用 Yahoo 5 分 K 估算到約 %s，大約慢 15～20 分鐘；以券商 App 的均價為準，可以自己填。" % bar_time(len(bars))}
 
 
 def _f(x) -> float | None:
