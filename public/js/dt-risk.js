@@ -15,6 +15,28 @@
       var cls=function(x){return x>0?"up":x<0?"down":"flat";};
       el.innerHTML='今日損益 <b class="'+cls(T.day)+'">'+nt(T.day)+'</b>（每日停損 '+nt(-c.day)+'）　累計 <b class="'+cls(T.all)+'">'+nt(T.all)+'</b>（總停損 '+nt(-c.total)+'）'+
         (T.all<=-c.total?'<br><b class="dt-neg">⛔ 已到總停損：停止真錢當沖，回到模擬交易。</b>':T.day<=-c.day?'<br><b class="dt-neg">⛔ 今天已到每日停損：收工，明天再說。</b>':'');}
+    var seq=0;
+    // 三條「不要做」：昨收和均價由後端抓（或用手動填的），規則也在後端算（daytrade/precheck.py），前端只負責顯示。
+    function dontRules(px,cb){
+      var id=String($I("rkId").value||"").trim().toUpperCase(),pv=Number($I("rkPrev").value),vw=Number($I("rkVwap").value);
+      if(!id&&!(pv>0)&&!(vw>0)){cb(null,"none");return;}
+      if(id&&!/^\d{4,6}[A-Z]?$/.test(id)){cb(null,"err","代號格式不對");return;}
+      var url=API+"/api/dt-precheck/"+(id||"0000")+"?price="+px+(pv>0?"&prev_close="+pv:"")+(vw>0?"&vwap="+vw:"");
+      apiFetch(url,null,60000).then(function(r){if(!r.ok)throw new Error("主機回應 "+r.status);return r.json();})
+        .then(function(d){cb(d,"ok");}).catch(function(e){cb(null,"err",(e&&e.message)||"連不上主機");});
+    }
+    function dontHtml(d,st,msg){
+      if(st==="none")return '<br><span style="color:var(--muted)">沒填代號，三條「不要做」沒檢查（不追 +7%、不接跌停、不買高於均價 3%）。</span>';
+      if(st==="err")return '<br><span class="dt-neg">⚠️ 三條「不要做」沒檢查到：'+esc(msg)+'。可以自己填昨收和今日均價再按一次。</span>';
+      var ico={hit:"⛔",ok:"✅",unknown:"❓"},h='<br><b>三條不要做</b>'+($I("rkId").value?'（'+esc(d.stock_id)+' '+esc(d.stock_name||"")+'）':'')+
+        '　昨收 '+(d.prev_close!=null?esc(d.prev_close)+'〔'+esc(d.source.prev_close||"")+'〕':'沒有')+
+        '　今日均價 '+(d.vwap!=null?esc(d.vwap)+'〔'+esc(d.source.vwap||"")+'〕':'沒有');
+      d.rules.forEach(function(r){h+='<br>'+ico[r.status]+' '+(r.status==="hit"?'<b class="dt-neg">'+esc(r.title)+'</b>':esc(r.title))+'：'+esc(r.detail)+
+        (r.status==="hit"?'<br><span style="color:var(--muted)">　'+esc(r.evidence)+'</span>':'');});
+      if(d.range_warning)h+='<br><span class="dt-neg">⚠️ '+esc(d.range_warning)+'</span>';
+      if(d.notes&&d.notes.length)h+='<br><span style="color:var(--muted)">'+d.notes.map(esc).join("　")+'</span>';
+      return h+'<br><span style="color:var(--muted)">'+esc(d.disclaimer||"")+'</span>';
+    }
     function check(){
       var c=cfg(),px=Number($I("rkPx").value),lots=Math.floor(Number($I("rkLots").value)||0),sp=Number($I("rkStop").value)||0,out=$I("rkOut");
       if(!(px>0)||lots<1){out.innerHTML='<span class="dt-neg">請輸入股價和張數</span>';return;}
@@ -28,10 +50,19 @@
       if(now.min>=13*60&&now.min<13*60+30)bad.push("13:00 後不再進場");
       if(n>c.cash)warn.push("賣不掉時 T+2 要付 "+nt(n)+"，你的交割金只有 "+nt(c.cash)+"，請確定 2 天內拿得出差額 "+nt(n-c.cash));
       if(sp>2)warn.push("停損 "+sp+"% 偏寬");
-      out.innerHTML=(bad.length?'<b class="dt-neg">⛔ 不要下單</b>：'+bad.map(esc).join("；"):'<b class="dt-pass">✅ 在上限內</b>（仍然只是風控，不代表會賺）')+
-        '<br>買進金額 '+nt(n)+'　來回成本 '+nt(cost)+'（要漲 '+be.toFixed(2)+'% ＋ 滑價才打平；1 跳 = '+(tick(px)/px*100).toFixed(2)+'%）'+
-        '<br>停損 '+sp+'% 的虧損約 '+nt(loss)+'　停損價 ≈ '+(px*(1-sp/100)).toFixed(2)+
-        (warn.length?'<br><span class="dt-neg">⚠️ '+warn.map(esc).join("<br>⚠️ ")+'</span>':'');
+      var my=++seq;
+      function render(d,st,msg){
+        if(my!==seq)return;   // 使用者又按了一次，舊的結果丟掉
+        var b=bad.slice(),unk=st!=="ok"||(d&&d.unknown>0);
+        if(d)d.rules.forEach(function(r){if(r.status==="hit")b.push(r.title+"："+r.detail.replace(/。$/,""));});
+        out.innerHTML=(b.length?'<b class="dt-neg">⛔ 不要下單</b>：'+b.map(esc).join("；"):'<b class="dt-pass">✅ 在上限內</b>（仍然只是風控，不代表會賺'+(unk?'；三條「不要做」沒檢查完':'')+'）')+
+          '<br>買進金額 '+nt(n)+'　來回成本 '+nt(cost)+'（要漲 '+be.toFixed(2)+'% ＋ 滑價才打平；1 跳 = '+(tick(px)/px*100).toFixed(2)+'%）'+
+          '<br>停損 '+sp+'% 的虧損約 '+nt(loss)+'　停損價 ≈ '+(px*(1-sp/100)).toFixed(2)+
+          (warn.length?'<br><span class="dt-neg">⚠️ '+warn.map(esc).join("<br>⚠️ ")+'</span>':'')+
+          (st==="wait"?'<br><span style="color:var(--muted)">正在檢查三條「不要做」…（主機剛醒時約 1 分鐘）</span>':dontHtml(d,st,msg));
+      }
+      render(null,"wait");
+      dontRules(px,render);
     }
     function init(){
       if(!$I("rkCheck")||$I("rkCheck").dataset.on)return; $I("rkCheck").dataset.on="1"; fill(); drawLog();
