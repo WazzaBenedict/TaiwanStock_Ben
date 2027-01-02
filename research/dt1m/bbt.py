@@ -3,7 +3,7 @@ import bt
 px=pd.read_csv("TaiwanStockPrice.csv",dtype={"stock_id":str}).sort_values(["stock_id","date"])
 px["ret"]=px.close/px.groupby("stock_id").close.shift(1)-1
 px["next"]=px.groupby("stock_id").date.shift(-1)
-div=pd.read_csv("TaiwanStockDividendResult.csv",dtype={"stock_id":str}); exd=set(zip(div.stock_id,div.date))
+div=pd.read_csv("TaiwanStockDividendResult.csv",dtype={"stock_id":str}); exd=set(zip(div.stock_id,div.date))|bt.price_breaks()
 rows=[];miss=0
 for r in px[(px.ret.abs()>=0.03)&(px.date>="2025-07-01")&(px.date<="2026-12-23")].itertuples():
     f=f"br/{r.stock_id}_{r.date}.json"

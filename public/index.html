@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
-<title>台股作戰室 V16.2.3</title>
+<title>台股作戰室 V16.3.0</title>
 <meta name="theme-color" content="#0b0f17"/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
@@ -12,21 +12,21 @@
 <script defer src="config.js"></script>
 <script>try{fetch("https://taiwanstock-ben-1.onrender.com/health",{mode:"no-cors"}).catch(function(){})}catch(e){}</script>
 <!-- 總覽資料先載入（不等 Firebase 與圖表庫） -->
-<script defer src="js/gooaye.js?v=16.2.3"></script>
-<script defer src="js/today.js?v=16.2.3"></script>
-<script defer src="js/reports.js?v=16.2.3"></script>
+<script defer src="js/gooaye.js?v=16.3.0"></script>
+<script defer src="js/today.js?v=16.3.0"></script>
+<script defer src="js/reports.js?v=16.3.0"></script>
 <!-- Firebase compat SDKs -->
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <!-- Lightweight Charts / Chart.js：用到圖表時才由 js/app.js loadLib() 載入 -->
-<link rel="stylesheet" href="css/app.css?v=16.2.3">
-<link rel="stylesheet" href="css/today.css?v=16.2.3">
-<link rel="stylesheet" href="css/ledger.css?v=16.2.3">
-<link rel="stylesheet" href="css/lab.css?v=16.2.3">
-<link rel="stylesheet" href="css/sponsor.css?v=16.2.3">
-<link rel="stylesheet" href="css/gooaye.css?v=16.2.3">
-<link rel="stylesheet" href="css/pro.css?v=16.2.3">
+<link rel="stylesheet" href="css/app.css?v=16.3.0">
+<link rel="stylesheet" href="css/today.css?v=16.3.0">
+<link rel="stylesheet" href="css/ledger.css?v=16.3.0">
+<link rel="stylesheet" href="css/lab.css?v=16.3.0">
+<link rel="stylesheet" href="css/sponsor.css?v=16.3.0">
+<link rel="stylesheet" href="css/gooaye.css?v=16.3.0">
+<link rel="stylesheet" href="css/pro.css?v=16.3.0">
 </head>
 <body>
 
@@ -47,7 +47,7 @@
       使用 Google 帳號登入
     </button>
     <div id="loginError"></div>
-    <div class="login-ver">版本 <b class="app-ver">V16.2.3</b></div>
+    <div class="login-ver">版本 <b class="app-ver">V16.3.0</b></div>
   </div>
 </div>
 
@@ -73,7 +73,7 @@
   <div class="logo">
     <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="url(#bm2)"/><defs><linearGradient id="bm2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b9dff"/><stop offset="1" stop-color="#3a5bd9"/></linearGradient></defs><path d="M6.5 18.5l4.5-5 3.5 3 6.5-8" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="21" cy="8.5" r="1.8" fill="#fff"/></svg>
     <span class="brand-name">台股作戰室</span>
-    <span class="ver app-ver" title="目前版本">V16.2.3</span>
+    <span class="ver app-ver" title="目前版本">V16.3.0</span>
   </div>
   <div class="hdr-r">
     <div class="mkt-switcher us-only">
@@ -126,7 +126,7 @@
   <div class="hm-acts" id="hqQuick"></div>
   <div class="gy" id="gyCard"></div>
   <details class="hm-fold" id="hqNotes">
-    <summary><b class="app-ver">V16.2.3</b> 更新內容</summary>
+    <summary><b class="app-ver">V16.3.0</b> 更新內容</summary>
     <ul id="hqNotesList"></ul>
   </details>
   <details class="hm-fold">
@@ -664,10 +664,10 @@
     <div style="font-family:var(--mono);font-size:11px;color:var(--muted);line-height:1.7;margin-bottom:8px">
       規則：每筆 ≤ 每筆上限、股價 20～100 元、只做先買後賣、13:00 後不進場、13:20 前全部平倉；今天虧到每日停損就收工，累計虧到總停損就停手回到模擬。
       當天沒賣掉（跌停鎖死、斷線、忘記平倉）T+2 要付整筆買進金額，請確定 2 天內拿得出來。回測：常見當沖規則扣成本後平均每筆虧 0.6%～1.2%。
-      <br><b>三條不要做</b>（填代號就會檢查）：已漲 7% 以上不追、跌停附近不接、高於當日均價 3% 不買。1 分 K 回測前 12 個月和後 6 個月都支持。
+      <br><b>三條不要做</b>（填代號就會自動檢查）：① 今天已經漲 7% 以上，不追，追進去常常買在最高點；② 快跌停的不接，可能整天賣不掉，T+2 要付整筆錢；③ 比「今日均價」（今天到現在每股平均成交價，券商 App 報價頁的「均價」）貴 3% 以上，不買，之後通常會跌回來。用過去一年半每分鐘的成交資料驗證過。
     </div>
     <div class="row" style="gap:8px;flex-wrap:wrap;font-size:12px;margin-bottom:8px">
-      <label>代號 <input id="rkId" maxlength="7" inputmode="numeric" autocomplete="off" style="width:72px" placeholder="2303"></label>
+      <label>代號 <input id="rkId" type="text" maxlength="7" inputmode="numeric" autocomplete="off" style="width:72px" placeholder="2303"></label>
       <label>股價 <input id="rkPx" type="number" step="0.05" min="0" style="width:80px" placeholder="35"></label>
       <label>張數 <input id="rkLots" type="number" step="1" min="1" value="1" style="width:56px"></label>
       <label>停損 % <input id="rkStop" type="number" step="0.1" min="0.1" value="1.5" style="width:64px"></label>
@@ -708,11 +708,11 @@
       <th>今日 進場</th><th>停損</th><th>停利</th><th>狀態</th><th></th></tr></thead><tbody></tbody></table></div>
     <div id="dtFoot" style="font-family:var(--mono);font-size:10px;color:var(--muted);margin-top:8px"></div>
   </div>
-  <link rel="stylesheet" href="css/daytrade.css?v=16.2.3">
+  <link rel="stylesheet" href="css/daytrade.css?v=16.3.0">
   <div class="section" id="tmSection">
     <div class="section-title"><div class="section-title-left">台股時光機 <span class="d-badge">研究／模擬，非投資建議</span></div></div>
     <div style="font-family:var(--mono);font-size:11px;color:var(--muted);line-height:1.7;margin-bottom:10px">
-      用這檔股票過去 60～250 個交易日的分 K（後端有 Sponsor 金鑰時用 FinMind 1 分 K 合成，沒有時退回 Yahoo 近 60 天），把當天剩下的走勢重播 1 萬次，算出先碰停利、先碰停損的機率，並扣掉元大電子下單手續費、0.15% 當沖稅與滑價。
+      用這檔股票過去 60～250 個交易日的分 K（有開通付費資料時用每分鐘成交資料，沒有時只能用近 60 天的 5 分鐘資料），把當天剩下的走勢重播 1 萬次，算出先碰停利、先碰停損的機率，並扣掉元大電子下單手續費、0.15% 當沖稅與滑價。
       只做「先買後賣」。不填進場價時，系統用「開盤區間突破」規則自動產生計畫。模擬不是預測，多數散戶當沖長期是虧的。
     </div>
     <div class="row tm-form" style="gap:8px;flex-wrap:wrap;margin-bottom:10px">
@@ -736,7 +736,7 @@
     <div id="tmOut" style="display:none"></div>
     <div style="font-family:var(--mono);font-size:10px;color:var(--muted);margin-top:10px">方法改寫自 Jake Schincariol 的 trader-timemachine（MIT 授權）。</div>
   </div>
-  <link rel="stylesheet" href="css/timemachine.css?v=16.2.3">
+  <link rel="stylesheet" href="css/timemachine.css?v=16.3.0">
 </div>
 
 <div class="page" id="p-account">
@@ -778,7 +778,7 @@
       <div class="row" style="gap:6px"><button class="ghost sm" id="btnHealthToggle">收合</button><button class="ghost sm" id="btnHealthRefresh">重新檢查</button></div>
     </div>
     <div class="health-grid" id="healthGrid">
-      <div class="health-chip"><span>前端</span><b id="hFrontend">V16.2.3</b></div>
+      <div class="health-chip"><span>前端</span><b id="hFrontend">V16.3.0</b></div>
       <div class="health-chip"><span>後端</span><b id="hBackend">—</b></div>
       <div class="health-chip"><span>雲端資料庫</span><b id="hFirestore">待登入</b></div>
       <div class="health-chip"><span>Yahoo</span><b id="hYahoo">—</b></div>
@@ -965,18 +965,18 @@
 <div class="footer">
   本工具僅供技術分析學習參考，不構成任何投資建議。台股慣例：上漲紅色，下跌綠色。股市有風險，投資人應自行判斷，盈虧自負。<br>
   資料來源：TWSE MIS · Yahoo Finance · TWSE Official · FinMind · Google News RSS（均為免費公開）<br>
-  台股作戰室 <span class="app-ver">V16.2.3</span>
+  台股作戰室 <span class="app-ver">V16.3.0</span>
 </div>
 
-<script defer src="js/app.js?v=16.2.3"></script>
-<script defer src="js/ledger.js?v=16.2.3"></script>
-<script defer src="js/sponsor.js?v=16.2.3"></script>
-<script defer src="js/dt1m.js?v=16.2.3"></script>
-<script defer src="js/lab.js?v=16.2.3"></script>
+<script defer src="js/app.js?v=16.3.0"></script>
+<script defer src="js/ledger.js?v=16.3.0"></script>
+<script defer src="js/sponsor.js?v=16.3.0"></script>
+<script defer src="js/dt1m.js?v=16.3.0"></script>
+<script defer src="js/lab.js?v=16.3.0"></script>
 <!-- 這幾個模組用到 app.js 的共用函式（$I、API…），defer 時必須排在 app.js 之後 -->
-<script defer src="js/dt-risk.js?v=16.2.3"></script>
-<script defer src="js/dt-screen.js?v=16.2.3"></script>
-<script defer src="js/timemachine.js?v=16.2.3"></script>
+<script defer src="js/dt-risk.js?v=16.3.0"></script>
+<script defer src="js/dt-screen.js?v=16.3.0"></script>
+<script defer src="js/timemachine.js?v=16.3.0"></script>
 <div id="toast" class="toast"></div>
 </body>
 </html>

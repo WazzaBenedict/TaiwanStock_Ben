@@ -6,6 +6,13 @@ import app as appmod
 from daytrade import precheck as pc
 
 
+@pytest.fixture(autouse=True)
+def _fresh_snapshot_cache():
+    pc._SNAP_CACHE.clear()
+    yield
+    pc._SNAP_CACHE.clear()
+
+
 def by_key(out):
     return {r["key"]: r for r in out["rules"]}
 
@@ -75,6 +82,7 @@ def test_today_vwap_prefers_finmind_realtime(monkeypatch):
     assert got["vwap"] == 81.72 and got["prev_close"] == 82.3 and got["as_of"] == "09:22"
     assert got["source"] == "FinMind 即時"
     # 盤前：快照還是上一個交易日的，不能拿它的均價，但收盤價就是今天的昨收
+    pc._SNAP_CACHE.clear()   # v16.3：快照有 15 秒快取
     monkeypatch.setattr(pc, "finmind_snapshot", lambda sid: {"date": "2000-01-03", "time": "13:30:00", "close": 82.3,
                                                              "prev_close": 81.0, "vwap": 82.0})
     got = pc.today_vwap("2303")

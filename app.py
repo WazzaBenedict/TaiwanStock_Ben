@@ -14,7 +14,7 @@ import cloudstore
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-APP_VERSION = "16.2.3"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
+APP_VERSION = "16.3.0"  # 每次發版只改這一行；前端在 public/js/app.js 的 FRONTEND_VERSION
 
 app = FastAPI(title="台股作戰室 API", version=APP_VERSION)
 _raw = os.getenv("ALLOWED_ORIGINS",
@@ -1928,9 +1928,10 @@ async def dt_precheck(stock_id:str,price:float=Query(...,gt=0,le=100000),
         else:
             try: rt=await asyncio.wait_for(fetch_tw_quote(stock_id),timeout=8)
             except Exception: rt=None
-            if rt and rt.get("previous_close"):
-                prev_close=float(rt["previous_close"]); src["prev_close"]="TWSE MIS"; name=rt.get("stock_name")
-                _dt_prev_cache[stock_id]=(today,prev_close,name)   # 昨收一天只會有一個，不用每次都去敲 MIS
+            pc,fresh=dt_precheck_mod.mis_prev_close(rt,today)   # 假日／盤前 MIS 還是上一盤：昨收要用那天的收盤
+            if pc:
+                prev_close=pc; src["prev_close"]="TWSE MIS" if fresh else "TWSE MIS（上一交易日收盤）"; name=rt.get("stock_name")
+                if fresh: _dt_prev_cache[stock_id]=(today,prev_close,name)   # 昨收一天只會有一個，不用每次都去敲 MIS
             else:
                 snap=await _snap()
                 if snap.get("prev_close"): prev_close=float(snap["prev_close"]); src["prev_close"]=snap.get("prev_source") or "Yahoo"
@@ -1939,7 +1940,7 @@ async def dt_precheck(stock_id:str,price:float=Query(...,gt=0,le=100000),
         snap=snap or await _snap()
         vwap=snap.get("vwap"); src["vwap"]=(snap.get("source") or "Yahoo 5 分 K 估算") if vwap else None
         if snap.get("note"): notes.append(snap["note"])
-    out=dt_precheck_mod.evaluate(price,prev_close,vwap)
+    out=dt_precheck_mod.evaluate(price,prev_close,vwap,etf=bool(_tw_is_etf(stock_id)))
     out.update({"stock_id":stock_id,"stock_name":name or get_stock_name(stock_id,None),"source":src,"notes":notes,
                 "disclaimer":"只是照回測結果攔下明顯不利的進場，不代表沒被攔下就會賺。除權息當天昨收請填參考價。"})
     return out

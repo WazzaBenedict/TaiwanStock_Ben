@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi import APIRouter, HTTPException, Query
 
 from daytrade.costs import DayTradeCosts, DEFAULT_DISCOUNT
+from twcosts import BrokerFees, is_etf
 from . import calc, data
 
 router = APIRouter(prefix="/api/sponsor", tags=["sponsor"])
@@ -40,7 +41,9 @@ def stock_card(stock_id: str, date: str | None = Query(None, description="YYYY-M
         raise HTTPException(404, "找不到 %s 的日線資料" % stock_id)
     day = date if date and date in dates else dates[-1]
     month_ago = (dt.date.fromisoformat(today) - dt.timedelta(days=45)).isoformat()
-    costs = DayTradeCosts(fee_discount=fee_discount)
+    etf = is_etf(stock_id)
+    # ETF 沒有當沖減半稅：ETF 0.1%、債券 ETF 停徵期間 0%；股票當沖 0.15%
+    costs = DayTradeCosts(fee_discount=fee_discount, tax_rate=BrokerFees().tax_rate(etf, daytrade=True, on=day))
 
     def flags():
         return calc.active_flags(
@@ -56,7 +59,7 @@ def stock_card(stock_id: str, date: str | None = Query(None, description="YYYY-M
         return calc.broker_summary(data.fetch("TaiwanStockTradingDailyReport", stock_id, day, day, ttl=6 * 3600))
 
     def ticks():
-        return calc.tick_summary(data.fetch("TaiwanStockPriceTick", stock_id, day, day, ttl=6 * 3600), costs)
+        return calc.tick_summary(data.fetch("TaiwanStockPriceTick", stock_id, day, day, ttl=6 * 3600), costs, etf=bool(etf))
 
     fs = {k: _POOL.submit(_part, f) for k, f in (("flags", flags), ("heat", heat), ("brokers", brokers), ("ticks", ticks))}
     out = {k: f.result() for k, f in fs.items()}

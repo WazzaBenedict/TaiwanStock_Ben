@@ -130,12 +130,13 @@ def broker(fee_discount: float | None = None) -> BrokerFees:
 
 
 def is_etf(stock_id: str) -> bool | str:
-    """00 開頭為 ETF；結尾 B 為被動式債券 ETF、D 為主動式債券 ETF（免證交稅期間見 tax_rate）。
+    """00 開頭為 ETF；結尾 B 為被動式債券 ETF、C 為債券 ETF 的外幣加掛受益憑證（如 00687C 是 00687B
+    的美元級別、00774C 是人民幣級別，同一檔基金），D 為主動式債券 ETF（免證交稅期間見 tax_rate）。
     槓桿／反向（尾碼 L／R）依法不適用，回 True（0.1%）。"""
     sid = str(stock_id).upper()
     if not sid.startswith("00"):
         return False
-    if sid.endswith("B"):
+    if sid.endswith("B") or sid.endswith("C"):
         return "bond"
     if sid.endswith("D"):
         return "bond_active"
