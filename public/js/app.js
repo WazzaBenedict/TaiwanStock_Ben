@@ -7,7 +7,7 @@ function safeBind(id, evt, fn) {
   try { var el=document.getElementById(id); if(el) el.addEventListener(evt,fn); } catch(e){}
 }
 
-var FRONTEND_VERSION="16.2.3";
+var FRONTEND_VERSION="16.3.0";
 // 美股功能先收起來（程式碼保留）。要恢復請改成 true。
 var ENABLE_US=false;
 
@@ -24,6 +24,7 @@ function initFeeSetting(){
     if(typeof CURRENT_ID!=="undefined"&&CURRENT_ID&&typeof loadTradePlanV2==="function")loadTradePlanV2(CURRENT_ID);};}
 }
 var RELEASE_NOTES=[
+  "V16.3.0：每週體檢第 8 輪：下單前檢查在休市／開盤前改用正確的昨收（原本會拿到前天收盤）；ETF 漲跌停與打平檔數改用 ETF 升降單位與 0.1% 稅；低價股打平成本算入低消 20 元；00687C 這類債券 ETF 外幣級別免證交稅；「不要做」沒檢查完不再顯示綠燈；Sponsor 卡改白話、字放大；時光機 250 天快取後從約 15 秒降到 1 秒內；FinMind 額度用完時不再一直重打；研究室回測排除面額變更假跳空（結論仍 0 組通過）。",
   "V16.2.3：債券 ETF 證交稅：總統 2026-12-30 公布延長停徵到 2036-12-31，主動式債券 ETF（代號尾碼 D）自 2027-01-01 也免稅；槓桿／反向型仍收 0.1%。帳本、回測與成本計算已更新。",
   "V16.2.2：「小資當沖風控」的今日均價改用 FinMind 即時資料（交易所算的均價，不延遲）。原本用 Yahoo 5 分 K 估，開盤後實測慢 15～20 分鐘，剛開盤常常抓不到。FinMind 抓不到時才退回 Yahoo，畫面會寫清楚用的是哪一個來源。",
   "V16.2.1：「小資當沖風控」的股價範圍從 20～50 元改成 20～100 元。1 分 K 研究顯示 70～100 元的來回成本最低（約 0.56%）；超過 100 元 1 跳變 0.5 元，成本約加倍，所以還是擋。每筆上限、每日停損、總停損都沒變，70～100 元 1 張是 7～10 萬，要先確認「我的上限設定」的每筆上限夠。成本低不等於會賺。",

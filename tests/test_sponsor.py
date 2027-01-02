@@ -34,8 +34,8 @@ def test_tick_summary_spread_big_order_and_breakeven():
     assert s["spread_ticks"] == 1.0 and s["tick_size"] == 0.05
     # 第一筆 60 張 × 20.05 = 120.3 萬，是唯一的大單，方向為外盤
     assert s["big_buy_nt"] == 1_203_000 and s["big_sell_nt"] == 0
-    # 成本 0.321% ÷ 每檔 0.25% ≈ 1.29 檔，加 1 檔價差 → 無條件進位 3 檔
-    assert s["cost_pct"] == 0.321 and s["breakeven_ticks"] == 3
+    # 成本 0.35% ÷ 每檔 0.25% = 1.4 檔，加 1 檔價差 → 無條件進位 3 檔
+    assert s["cost_pct"] == 0.35 and s["breakeven_ticks"] == 3   # 20 元 1 張：手續費低消 20×2 + 稅 30 = 70 元
     assert calc.tick_summary(_ticks(10)) is None
 
 

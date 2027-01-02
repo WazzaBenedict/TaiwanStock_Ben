@@ -32,6 +32,10 @@
 .sp-tb td:last-child{text-align:right;font-family:var(--mono);white-space:nowrap}
 .sp .up{color:var(--up)}.sp .down{color:var(--down)}
 @media (max-width:640px){.sp-grid,.sp-two{grid-template-columns:1fr}}
+.sp-warn details summary{cursor:pointer;color:var(--muted);min-height:40px;display:flex;align-items:center}
+/* 手機 12px 字級下限（前幾輪標準） */
+@media (max-width:760px){.sp-date,.sp-hint,.sp-note{font-size:12px}
+  .d1-tb th:first-child,.d1-tb td:first-child{position:sticky;left:0;background:var(--panel);z-index:1;min-width:150px}}
 /* 研究室：1 分 K 當沖規則成績單 */
 .d1-wrap{overflow-x:auto}
 .d1-tb{width:100%;border-collapse:collapse;font-size:12px;font-family:var(--mono)}

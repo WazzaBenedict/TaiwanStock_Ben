@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import time
 import urllib.parse
 import urllib.request
 
@@ -21,15 +22,35 @@ LIMIT_DOWN_PCT = -9.5  # 跌到這裡算「跌停附近」
 VWAP_PCT = 3.0         # 高於當日均價這麼多就不買
 
 
-def limit_prices(prev_close: float) -> tuple[float, float]:
+def _tick(price: float, etf: bool = False) -> float:
+    """ETF 的跳動單位和股票不同：50 元以下 0.01、以上 0.05。"""
+    if etf:
+        return 0.01 if price < 50 else 0.05
+    return tick_size(price)
+
+
+def limit_prices(prev_close: float, etf: bool = False) -> tuple[float, float]:
     """(漲停價, 跌停價)：昨收 ±10%，漲停往下、跌停往上取到最小跳動單位。"""
     up = prev_close * 1.10
-    t = tick_size(up)
+    t = _tick(up, etf)
     up = math.floor(up / t + 1e-9) * t
     dn = prev_close * 0.90
-    t = tick_size(dn)
+    t = _tick(dn, etf)
     dn = math.ceil(dn / t - 1e-9) * t
     return round(up, 2), round(dn, 2)
+
+
+def mis_prev_close(rt: dict | None, today: str) -> tuple[float | None, bool]:
+    """MIS 報價 → (下一盤要用的昨收, 是不是今天的報價)。
+    假日或盤前，MIS 還停在上一個交易日（d 不是今天），那時的 y 是「上一個交易日的昨收」，
+    下一盤的昨收其實是那天的收盤 z。不是今天的報價不要快取一整天。"""
+    if not rt:
+        return None, False
+    qd = str(rt.get("quote_time") or "")[:8]
+    if qd and qd != today.replace("-", ""):
+        # 那天有成交（有最高價）時 price 就是收盤；沒成交時 price 可能是委買賣價，不能當昨收
+        return (_f(rt.get("price")) if rt.get("high") else None), False
+    return _f(rt.get("previous_close")), True
 
 
 def session_vwap(bars: list) -> float | None:
@@ -63,6 +84,23 @@ def yahoo_today(stock_id: str, timeout: int = 15) -> tuple[str, list, dict] | No
 
 
 FINMIND_SNAPSHOT_URL = "https://api.finmindtrade.com/api/v4/taiwan_stock_tick_snapshot"
+_SNAP_CACHE: dict[str, tuple[float, float, dict | None]] = {}  # stock_id -> (抓的時間, 有效秒數, 結果)
+SNAP_TTL_LIVE = 15    # 今天的即時快照：15 秒內重按檢查不再打 FinMind
+SNAP_TTL_IDLE = 60    # 盤前／休市／抓不到：1 分鐘
+
+
+def finmind_snapshot_cached(stock_id: str) -> dict | None:
+    """同一檔在很短時間內重按「檢查」時共用快照，省 FinMind 額度也省約 0.5 秒。"""
+    now = time.time()
+    hit = _SNAP_CACHE.get(stock_id)
+    if hit and now - hit[0] < hit[1]:
+        return hit[2]
+    snap = finmind_snapshot(stock_id)
+    live = bool(snap and snap.get("date") == taipei_today().isoformat())
+    if len(_SNAP_CACHE) > 200:
+        _SNAP_CACHE.clear()
+    _SNAP_CACHE[stock_id] = (now, SNAP_TTL_LIVE if live else SNAP_TTL_IDLE, snap)
+    return snap
 
 
 def finmind_snapshot(stock_id: str, token: str | None = None, timeout: int = 10) -> dict | None:
@@ -98,7 +136,7 @@ def today_vwap(stock_id: str) -> dict:
     （實測約慢 15～20 分鐘，剛開盤常常沒有量）。不是今天的資料就不給均價，
     這時「昨收」就是那一天的收盤。"""
     today = taipei_today().isoformat()
-    snap = finmind_snapshot(stock_id)
+    snap = finmind_snapshot_cached(stock_id)
     if snap and snap["date"] == today and snap.get("vwap"):
         return {"vwap": snap["vwap"], "prev_close": snap.get("prev_close"), "as_of": snap["time"][:5],
                 "source": "FinMind 即時", "prev_source": "FinMind 即時",
@@ -137,7 +175,8 @@ def _rule(key: str, title: str, status: str, detail: str, evidence: str) -> dict
     return {"key": key, "title": title, "status": status, "detail": detail, "evidence": evidence}
 
 
-def evaluate(price: float, prev_close: float | None = None, vwap: float | None = None) -> dict:
+def evaluate(price: float, prev_close: float | None = None, vwap: float | None = None,
+             etf: bool = False) -> dict:
     """三條規則各回 hit（不要下單）／ok／unknown（缺資料，沒檢查到）。"""
     rules = []
     ev_chase = "回測：漲到 +7% 以上再追，之後 60 分鐘平均跌 0.5%～0.7%；碰到漲停附近再追，平均跌 0.65%～0.75%。"
@@ -146,7 +185,7 @@ def evaluate(price: float, prev_close: float | None = None, vwap: float | None =
     chg = up = dn = None
     if prev_close and prev_close > 0:
         chg = round((price / prev_close - 1) * 100, 6)   # 四捨五入，免得 -9.5% 被浮點誤差算成 -9.4999
-        up, dn = limit_prices(prev_close)
+        up, dn = limit_prices(prev_close, etf)
         if chg >= CHASE_PCT:
             rules.append(_rule("chase", "不追已漲 7% 以上", "hit",
                                "現在已漲 %+.1f%%（昨收 %s，漲停 %s）。" % (chg, _px(prev_close), _px(up)), ev_chase))

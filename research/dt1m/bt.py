@@ -21,6 +21,15 @@ def load_day(path):
         if np.isnan(o[i]): o[i]=h[i]=l[i]=c[i]=c[i-1]
     tp=(h+l+c)/3; cv=np.cumsum(v); vw=np.where(cv>0,np.cumsum(tp*v)/np.maximum(cv,1e-9),c)
     return dict(o=o,h=h,l=l,c=c,v=v,vw=vw)
+def price_breaks():
+    """面額變更、減資恢復買賣的日子（昨收和今天不可比、量的單位也變了）。
+    檔案由 daily.py 抓；沒有檔案就回空集合（舊資料夾照跑）。"""
+    out=set()
+    for fn in ("TaiwanStockSplitPrice.csv","TaiwanStockCapitalReductionReferencePrice.csv"):
+        if os.path.exists(fn):
+            t=pd.read_csv(fn,dtype={"stock_id":str})
+            if len(t): out|=set(zip(t.stock_id,t.date.astype(str)))
+    return out
 def sim(d,dr,ei,stop=None,target=None,xi=260,xclose=False):
     """dr=+1 long/-1 short. entry at open[ei]+dr*tick. returns net return, pnl"""
     o,h,l,c=d["o"],d["h"],d["l"],d["c"]
@@ -145,6 +154,7 @@ def main():
     px["dtr_prev"]=px.groupby("stock_id").dtr.shift(1)
     div=pd.read_csv("TaiwanStockDividendResult.csv",dtype={"stock_id":str})
     exd=set(zip(div.stock_id,div.date))
+    brk=price_breaks()
     meta={(r.stock_id,r.date):(r.pc,r.dtr_prev) for r in px.itertuples()}
     rng=np.random.default_rng(20261226)
     rows=[]
@@ -158,12 +168,13 @@ def main():
             try: d=load_day(f)
             except Exception as e: print('bad',f); d=None
             if d is None: continue
+            if (s,dd) in brk: v5hist=[]  # 分割／減資後股數單位變了，舊的量不能比
             v5=d["v"][:5].sum()
             vr5=v5/np.median(v5hist[-20:]) if len(v5hist)>=20 and np.median(v5hist[-20:])>0 else None
             v5hist.append(v5)
             pc,dtrp=meta.get((s,dd),(None,None))
             if pc is not None and (math.isnan(pc) or (s,dd) in exd): pc=None
-            if (s,dd) in exd: continue
+            if (s,dd) in exd or (s,dd) in brk: continue
             for k,(ret,pnl) in rules(d,pc,vr5,rng).items():
                 rows.append((k,s,dd,ret,pnl,dtrp))
     df=pd.DataFrame(rows,columns=["rule","stock","date","ret","pnl","dtr_prev"])

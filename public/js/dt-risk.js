@@ -27,10 +27,10 @@
     }
     function dontHtml(d,st,msg){
       if(st==="none")return '<br><span style="color:var(--muted)">沒填代號，三條「不要做」沒檢查（不追 +7%、不接跌停、不買高於均價 3%）。</span>';
-      if(st==="err")return '<br><span class="dt-neg">⚠️ 三條「不要做」沒檢查到：'+esc(msg)+'。可以自己填昨收和今日均價再按一次。</span>';
-      var ico={hit:"⛔",ok:"✅",unknown:"❓"},h='<br><b>三條不要做</b>'+($I("rkId").value?'（'+esc(d.stock_id)+' '+esc(d.stock_name||"")+'）':'')+
-        '　昨收 '+(d.prev_close!=null?esc(d.prev_close)+'〔'+esc(d.source.prev_close||"")+'〕':'沒有')+
-        '　今日均價 '+(d.vwap!=null?esc(d.vwap)+'〔'+esc(d.source.vwap||"")+'〕':'沒有');
+      if(st==="err")return '<br><span class="dt-neg">⚠️ 三條「不要做」沒檢查到：'+esc(String(msg||"").replace(/。$/,""))+'。可以自己填昨收和今日均價（券商 App 的「均價」）再按一次。</span>';
+      var ico={hit:"⛔",ok:"✅",unknown:"❓"},SRC={"TWSE MIS":"證交所即時","FinMind 即時":"即時成交","FinMind":"收盤資料","Yahoo":"Yahoo","Yahoo 5 分 K 估算":"Yahoo 估算，慢 15～20 分","手動":"你填的"},src=function(k){return SRC[k]||k||"";},h='<br><b>三條不要做</b>'+($I("rkId").value?'（'+esc(d.stock_id)+' '+esc(d.stock_name||"")+'）':'')+
+        '　昨收 '+(d.prev_close!=null?esc(d.prev_close)+' 元（'+esc(src(d.source.prev_close))+'）':'沒有')+
+        '　今日均價 '+(d.vwap!=null?esc(d.vwap)+' 元（'+esc(src(d.source.vwap))+'）':'沒有');
       d.rules.forEach(function(r){h+='<br>'+ico[r.status]+' '+(r.status==="hit"?'<b class="dt-neg">'+esc(r.title)+'</b>':esc(r.title))+'：'+esc(r.detail)+
         (r.status==="hit"?'<br><span style="color:var(--muted)">　'+esc(r.evidence)+'</span>':'');});
       if(d.range_warning)h+='<br><span class="dt-neg">⚠️ '+esc(d.range_warning)+'</span>';
@@ -55,7 +55,7 @@
         if(my!==seq)return;   // 使用者又按了一次，舊的結果丟掉
         var b=bad.slice(),unk=st!=="ok"||(d&&d.unknown>0);
         if(d)d.rules.forEach(function(r){if(r.status==="hit")b.push(r.title+"："+r.detail.replace(/。$/,""));});
-        out.innerHTML=(b.length?'<b class="dt-neg">⛔ 不要下單</b>：'+b.map(esc).join("；"):'<b class="dt-pass">✅ 在上限內</b>（仍然只是風控，不代表會賺'+(unk?'；三條「不要做」沒檢查完':'')+'）')+
+        out.innerHTML=(b.length?'<b class="dt-neg">⛔ 不要下單</b>：'+b.map(esc).join("；"):st==="wait"?'<b>金額在上限內，正在檢查三條不要做…</b>':unk?'<b class="dt-neg">⚠️ 金額在上限內，但三條「不要做」沒檢查完</b>（看下面，補填昨收或今日均價再按一次）':'<b class="dt-pass">✅ 在上限內</b>（仍然只是風控，不代表會賺）')+
           '<br>買進金額 '+nt(n)+'　來回成本 '+nt(cost)+'（要漲 '+be.toFixed(2)+'% ＋ 滑價才打平；1 跳 = '+(tick(px)/px*100).toFixed(2)+'%）'+
           '<br>停損 '+sp+'% 的虧損約 '+nt(loss)+'　停損價 ≈ '+(px*(1-sp/100)).toFixed(2)+
           (warn.length?'<br><span class="dt-neg">⚠️ '+warn.map(esc).join("<br>⚠️ ")+'</span>':'')+

@@ -167,17 +167,17 @@ def load_sessions_finmind(stock_id: str, end_date: str, days: int = 60, token: s
         ds = day.isoformat()
         cpath = CACHE_DIR / stock_id / (ds + ".json")
         if use_cache and cpath.exists():
-            return ds, json.loads(cpath.read_text(encoding="utf-8")), None
+            return ds, json.loads(cpath.read_text(encoding="utf-8")), None, False
         try:
             rows = fetch_finmind_day(stock_id, ds, token)
         except TierError as e:
-            return ds, None, e
+            return ds, None, e, True
         except DataError as e:
-            return ds, None, e
+            return ds, None, e, True
         if use_cache and day < today:
             cpath.parent.mkdir(parents=True, exist_ok=True)
             cpath.write_text(json.dumps(rows), encoding="utf-8")
-        return ds, rows, None
+        return ds, rows, None, True
 
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         while len(sessions) < days and tried < days * 2:
@@ -187,8 +187,9 @@ def load_sessions_finmind(stock_id: str, end_date: str, days: int = 60, token: s
                     batch.append(d)
                 d -= dt.timedelta(days=1)
             tried += len(batch)
-            fetched = False
-            for ds, rows, err in pool.map(one, batch):
+            fetched = False  # 只有真的打了 FinMind 才停一下；讀磁碟快取不用等
+            for ds, rows, err, net in pool.map(one, batch):
+                fetched = fetched or net
                 if isinstance(err, TierError):
                     raise err  # every other day will fail the same way
                 if err is not None:
@@ -196,7 +197,6 @@ def load_sessions_finmind(stock_id: str, end_date: str, days: int = 60, token: s
                     if len(errors) >= 5 and not sessions:
                         raise DataError("; ".join(errors[:3]))
                     continue
-                fetched = True
                 if rows and len(sessions) < days:
                     bars = fill_quiet_bars(minute_rows_to_bars(rows))
                     if bars is not None:

@@ -20,7 +20,7 @@ var D1M=(function(){
     h+='<div class="lb-desc">'+e(data.summary)+'</div>';
     h+=table(rs.slice(0,12));
     h+='<details class="lb-old"><summary>看全部 '+rs.length+' 組</summary>'+table(rs)+'</details>';
-    h+='<div class="lb-note">'+(data.notes||[]).map(e).join(" ")+'</div>';
+    h+='<div class="lb-note">'+(data.notes||[]).map(e).join(" ")+' 名詞：「停利 1R」＝停利距離等於停損距離的 1 倍；t 值越大越不像運氣，2 以上才算數；樣本內＝拿來定規則的期間，樣本外＝規則定好後才發生的期間。</div>';
     box.innerHTML=h;
   }
   async function open(){

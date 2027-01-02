@@ -47,7 +47,14 @@ def broker_summary(rows: list[dict], top: int = 5) -> dict | None:
     }
 
 
-def tick_summary(rows: list[dict], costs: DayTradeCosts | None = None) -> dict | None:
+def _tick(price: float, etf: bool = False) -> float:
+    """ETF 跳動單位：50 元以下 0.01、以上 0.05；股票用證交所股票級距。"""
+    if etf:
+        return 0.01 if price < 50 else 0.05
+    return tick_size(price)
+
+
+def tick_summary(rows: list[dict], costs: DayTradeCosts | None = None, etf: bool = False) -> dict | None:
     """rows: TaiwanStockPriceTick（一檔一天；volume 單位是張；TickType 1/2 = 成交在賣價／買價）。
 
     只看 09:00–13:25 的逐筆撮合，不含開盤、收盤集合競價與盤後定價。
@@ -63,7 +70,7 @@ def tick_summary(rows: list[dict], costs: DayTradeCosts | None = None) -> dict |
     gaps = []
     for a, b in zip(ticks, ticks[1:]):
         if a[3] != b[3] and a[3] in (1, 2) and b[3] in (1, 2):
-            gaps.append(abs(a[1] - b[1]) / tick_size(min(a[1], b[1])))
+            gaps.append(abs(a[1] - b[1]) / _tick(min(a[1], b[1]), etf))
     gaps.sort()
     spread_ticks = gaps[len(gaps) // 2] if gaps else None
     vol = sum(t[2] for t in ticks)
@@ -73,8 +80,10 @@ def tick_summary(rows: list[dict], costs: DayTradeCosts | None = None) -> dict |
     big_buy = sum(t[1] * t[2] * 1000 for t in ticks if t[3] == 1 and t[1] * t[2] * 1000 >= BIG_ORDER_NT)
     big_sell = sum(t[1] * t[2] * 1000 for t in ticks if t[3] == 2 and t[1] * t[2] * 1000 >= BIG_ORDER_NT)
     px = ticks[-1][1]
-    tk = tick_size(px)
-    cost_pct = (costs.fee_rate * costs.fee_discount * 2 + costs.tax_rate) * 100
+    tk = _tick(px, etf)
+    # 用 1 張實算（手續費無條件捨去、每筆低消 20 元、稅捨去），低價股低消會讓成本高過費率
+    one = px * 1000
+    cost_pct = (costs.fee(one) * 2 + math.floor(one * costs.tax_rate)) / one * 100
     cost_ticks = px * cost_pct / 100 / tk
     sp = spread_ticks if spread_ticks is not None else 1.0
     return {

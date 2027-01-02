@@ -10,7 +10,8 @@ def get(ds,sid,sd="2025-05-01"):
     except Exception as e: pass
     time.sleep(3)
   print("fail",ds,sid);return pd.DataFrame()
-for ds in ["TaiwanStockPrice","TaiwanStockDayTrading","TaiwanStockDividendResult"]:
+for ds in ["TaiwanStockPrice","TaiwanStockDayTrading","TaiwanStockDividendResult","TaiwanStockCapitalReductionReferencePrice"]:
   pd.concat([get(ds,s) for s in STK]).to_csv(f"{ds}.csv",index=False);print(ds)
+get("TaiwanStockSplitPrice","").to_csv("TaiwanStockSplitPrice.csv",index=False);print("TaiwanStockSplitPrice")  # 全市場，不分檔
 for ds in ["TaiwanStockPriceAdj","TaiwanStockPrice"]:
   d=get(ds,"0050");d.to_csv(f"0050_{ds}.csv",index=False);print(ds,len(d))

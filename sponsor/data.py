@@ -14,6 +14,11 @@ FINMIND_URL = "https://api.finmindtrade.com/api/v4/data"
 _CACHE: dict[tuple, tuple[float, list]] = {}
 _LOCK = threading.Lock()
 _MAX_CACHE = 400
+_QUOTA_UNTIL = [0.0]  # 402 之後到下個整點前不再打 FinMind（額度每小時重置）
+
+
+def _next_hour(now: float) -> float:
+    return (int(now) // 3600 + 1) * 3600
 
 
 class SponsorError(Exception):
@@ -36,6 +41,8 @@ def fetch(dataset: str, data_id: str = "", start: str = "", end: str = "", ttl: 
         hit = _CACHE.get(key)
         if hit and now - hit[0] < ttl:
             return hit[1]
+        if now < _QUOTA_UNTIL[0]:
+            raise SponsorError("FinMind 這個小時的額度用完了，下個整點後再試", "quota")
     q = {"dataset": dataset}
     if data_id:
         q["data_id"] = data_id
@@ -58,6 +65,8 @@ def fetch(dataset: str, data_id: str = "", start: str = "", end: str = "", ttl: 
         except Exception:
             pass
         if e.code == 402 or "upper limit" in msg.lower():
+            with _LOCK:
+                _QUOTA_UNTIL[0] = _next_hour(time.time())
             raise SponsorError("FinMind 這個小時的額度用完了，下個整點後再試", "quota") from e
         if e.code in (400, 403) and "level" in msg.lower():
             raise SponsorError("後端的 FinMind 金鑰不是 Sponsor 等級（%s）" % msg[:60], "tier") from e
