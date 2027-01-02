@@ -10,7 +10,7 @@
   也可用環境變數 BROKER_FEE_DISCOUNT 改伺服器預設。
 
 證券交易稅（賣出時收）：
-- 一般股票 0.3%；ETF 0.1%；債券 ETF 目前免徵。
+- 一般股票 0.3%；ETF 0.1%；債券 ETF（尾碼 B）免徵至 2036-12-31，主動式債券 ETF（尾碼 D）2027-01-01 起免徵；槓桿／反向不適用。
 - 現股當沖 0.15%（減半優惠，《證券交易稅條例》延長至 2027-12-31）。
 
 滑價不是券商收費，由各模組自己估（交易計畫用比例、當沖用跳動檔數）。
@@ -41,19 +41,18 @@ SOURCES = [
     {"title": "2026 證券戶推薦：20 家券商手續費比較", "url": "https://www.money101.com.tw/blog/%E6%96%B0%E6%89%8B%E9%96%8B%E6%88%B6%E9%81%B8%E5%93%AA%E5%AE%B6%E5%93%AA%E5%AE%B6%E5%88%B8%E5%95%86%E6%89%8B%E7%BA%8C%E8%B2%BB%E6%9C%80%E4%BE%BF%E5%AE%9C-%E4%B8%8B%E5%96%AE%E8%BB%9F%E9%AB%94"},
     {"title": "證券交易稅條例 第 2-2 條：現股當沖 0.15% 至 2027-12-31（全國法規資料庫，修正日期 114-01-02）",
      "url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=G0340078&flno=2-2"},
-    {"title": "證券交易稅條例 第 2-1 條：債券 ETF 停徵證交稅至 2026-12-31，槓桿／反向型除外（全國法規資料庫）",
+    {"title": "證券交易稅條例 第 2-1 條：債券 ETF 停徵證交稅至 2036-12-31（主動式自 2027-01-01），槓桿／反向型除外（全國法規資料庫）",
      "url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=G0340078&flno=2-1"},
-    {"title": "立法院議案：證券交易稅條例第二條之一修正草案（延長至 2036-12-31、納入主動式債券 ETF；審議中）",
-     "url": "https://ppg.ly.gov.tw/ppg/bills/203110256280000/details"},
+    {"title": "中央社：債券與債券 ETF 證交稅停徵延長 10 年，總統 2026-12-30 公布，2027-01-01 上路",
+     "url": "https://www.cna.com.tw/news/afe/202612300153.aspx"},
 ]
 
 
 # 稅率優惠到期日（含當天）。到期後自動回到一般稅率；若政府再延長，改這兩個日期即可。
-# 債券 ETF：延長到 2036-12-31 的修正案（立法院議案 203110256280000）截至 2026-12-19 仍在院會討論事項、
-# 未三讀未公布，所以照現行法 2027-01-01 起恢復 0.1%。公布後再改 BOND_ETF_EXEMPT_UNTIL。
 BOND_ETF_EXEMPT_FROM = "2017-01-01"   # 債券 ETF 免證交稅起始日
 DAYTRADE_HALF_FROM = "2017-04-28"      # 當沖稅減半起始日
-BOND_ETF_EXEMPT_UNTIL = "2026-12-31"
+BOND_ETF_EXEMPT_UNTIL = "2036-12-31"   # 證券交易稅條例第 2-1 條（2026-12-30 修正公布）
+BOND_ACTIVE_EXEMPT_FROM = "2027-01-01"   # 主動式債券 ETF（代號尾碼 D）
 DAYTRADE_HALF_UNTIL = "2027-12-31"
 
 
@@ -91,11 +90,13 @@ class BrokerFees:
         return self._one(notional, self.min_fee_odd if odd_lot else self.min_fee)
 
     def tax_rate(self, etf: bool | str = False, daytrade: bool = False, on: str | None = None) -> float:
-        """etf 可傳 True / False / "bond"。當沖只適用一般股票（ETF 本來就 0.1%）。
+        """etf 可傳 True / False / "bond" / "bond_active"。當沖只適用一般股票（ETF 本來就 0.1%）。
         on：成交日期（YYYY-MM-DD）；沒給就用今天。稅率看的是成交那天的規定，不是今天。"""
         today = (on or _tw_today())[:10]
+        if etf == "bond_active":
+            return 0.0 if BOND_ACTIVE_EXEMPT_FROM <= today <= BOND_ETF_EXEMPT_UNTIL else self.tax_etf
         if etf == "bond":
-            # 債券 ETF 免徵證交稅 2017-01-01 到 2026-12-31，之後恢復 ETF 稅率
+            # 被動式債券 ETF 免徵證交稅 2017-01-01 到 2036-12-31，之後恢復 ETF 稅率
             return 0.0 if BOND_ETF_EXEMPT_FROM <= today <= BOND_ETF_EXEMPT_UNTIL else self.tax_etf
         if etf:
             return self.tax_etf
@@ -129,11 +130,16 @@ def broker(fee_discount: float | None = None) -> BrokerFees:
 
 
 def is_etf(stock_id: str) -> bool | str:
-    """00 開頭為 ETF；結尾 B 為債券 ETF（目前免證交稅）。"""
+    """00 開頭為 ETF；結尾 B 為被動式債券 ETF、D 為主動式債券 ETF（免證交稅期間見 tax_rate）。
+    槓桿／反向（尾碼 L／R）依法不適用，回 True（0.1%）。"""
     sid = str(stock_id).upper()
     if not sid.startswith("00"):
         return False
-    return "bond" if sid.endswith("B") else True
+    if sid.endswith("B"):
+        return "bond"
+    if sid.endswith("D"):
+        return "bond_active"
+    return True
 
 
 def net_return(buy: float, sell: float, etf: bool | str = False, fees: BrokerFees | None = None,

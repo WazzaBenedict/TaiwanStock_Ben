@@ -11,8 +11,7 @@ def test_tax_sources_cite_law_not_news():
 
 
 def test_current_law_dates_unchanged():
-    # 現行法（修正日期 114-01-02）；延長案未公布前不可提前改
-    assert twcosts.BOND_ETF_EXEMPT_UNTIL == "2026-12-31"
+    assert twcosts.BOND_ETF_EXEMPT_UNTIL == "2036-12-31"
     assert twcosts.DAYTRADE_HALF_UNTIL == "2027-12-31"
 
 
@@ -46,3 +45,22 @@ def test_exdiv_bar_and_ref_price_2330():
     assert s[1]["div"] == 7.0 and snapshot.ref_prev(s[0], s[1]) == 2113.0
     r = picks.score({"code": "2330", "name": "台積電", "close": 2120.0, "buy_b_max": 0}, bars[1])
     assert r["ex_div"] and r["gap_pct"] == round((2160 / 2113 - 1) * 100, 2)
+
+
+def test_active_bond_etf_and_leveraged_bond():
+    f = twcosts.BrokerFees()
+    assert twcosts.is_etf("00981D") == "bond_active" and twcosts.is_etf("00679B") == "bond"
+    assert twcosts.is_etf("00680L") is True and twcosts.is_etf("00681R") is True   # 槓桿／反向債券 ETF 不免稅
+    assert f.tax_rate(etf="bond_active", on="2026-12-31") == 0.001      # 主動式 2027-01-01 才開始免
+    assert f.tax_rate(etf="bond_active", on="2027-01-04") == 0.0
+    assert f.tax_rate(etf="bond_active", on="2037-01-02") == 0.001
+    assert f.tax_rate(etf=twcosts.is_etf("00680L"), on="2027-01-04") == 0.001
+
+
+def test_rule_watch_follows_bond_extension():
+    from pipeline import research
+    w = {r["date"]: r["text"] for r in research.RULE_WATCH}
+    assert "2026-12-31" not in w and "2036-12-31" in w and "2027-01-01" in w
+    assert all(twcosts.is_etf(c) == "bond_active" for c in
+               ("00980D", "00981D", "00982D", "00983D", "00984D", "00985D", "00986D", "00987D"))
+    assert twcosts.is_etf("00982A") is True     # 主動式股票 ETF（尾碼 A）仍 0.1%
