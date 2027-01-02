@@ -101,8 +101,9 @@ def test_split_costs_uses_trade_date_tax():
     from ledger.importer import split_costs
     # 2026-12-11 賣 00679B 1 張 @30：免稅，差額 25 全是手續費
     assert split_costs("sell", 30.0, 1000, 30000 - 25, False, "bond", on="2026-12-11") == (25.0, 0.0)
-    # 同一筆若在現行法下 2027 年成交：稅 30（0.1%），手續費 25
-    assert split_costs("sell", 30.0, 1000, 30000 - 55, False, "bond", on="2027-01-04") == (25.0, 30.0)
+    # 修法延長到 2036-12-31：2027 年成交仍免稅；2037 年起稅 30（0.1%）
+    assert split_costs("sell", 30.0, 1000, 30000 - 25, False, "bond", on="2027-01-04") == (25.0, 0.0)
+    assert split_costs("sell", 30.0, 1000, 30000 - 55, False, "bond", on="2037-01-02") == (25.0, 30.0)
     # 當沖減半到期後：0.3%
     assert split_costs("sell", 50.0, 1000, 50000 - 42 - 150, True, False, on="2028-01-03") == (42.0, 150.0)
     assert split_costs("sell", 50.0, 1000, 50000 - 42 - 75, True, False, on="2027-12-31") == (42.0, 75.0)

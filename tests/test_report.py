@@ -172,7 +172,7 @@ def test_tax_uses_fill_date():
     assert f.tax_rate(daytrade=True, on="2026-11-20") == 0.0015
     assert f.tax_rate(daytrade=True, on="2028-01-03") == 0.003
     assert f.tax_rate(daytrade=True, on="2017-01-10") == 0.003
-    assert f.tax_rate(etf="bond", on="2026-12-22") == 0.0 and f.tax_rate(etf="bond", on="2027-01-04") == 0.001
+    assert f.tax_rate(etf="bond", on="2026-12-22") == 0.0 and f.tax_rate(etf="bond", on="2027-01-04") == 0.0 and f.tax_rate(etf="bond", on="2037-01-02") == 0.001
 
 
 def test_score_ex_div_gap_vs_reference_rule_unchanged():
